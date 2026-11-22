@@ -33,6 +33,60 @@ const NAV_ITEMS = [
   { id: 'イベント予定', label: 'イベント予定', icon: '🗓️', desc: '公式イベント・定期イベ・ToDo期限カレンダー' },
 ];
 
+// イベント予定シートの日時文字列をDateへ変換するヘルパー
+const parseEventDateTime = (val, isEnd = false) => {
+  if (val === null || val === undefined || val === '') return null;
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return { date: val, hasTime: !(val.getHours() === 0 && val.getMinutes() === 0) };
+  }
+
+  const str = val.toString().trim();
+  if (!str) return null;
+
+  // ISO形式（GASからのDate返却値）
+  if (str.includes('T') || /^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      const hasTime = !(d.getHours() === 0 && d.getMinutes() === 0 && d.getSeconds() === 0);
+      if (isEnd && !hasTime) {
+        d.setHours(23, 59, 59, 999);
+      }
+      return { date: d, hasTime };
+    }
+  }
+
+  // "2026/11/28 11:59" や "11/28 11:59" 形式
+  const m = str.match(
+    /^(?:(\d{4})[/-])?(\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?/
+  );
+  if (m) {
+    const nowYear = new Date().getFullYear();
+    const year = m[1] ? Number(m[1]) : nowYear;
+    const month = Number(m[2]) - 1;
+    const day = Number(m[3]);
+    const hasTime = m[4] !== undefined;
+    const hour = hasTime ? Number(m[4]) : isEnd ? 23 : 0;
+    const minute = hasTime ? Number(m[5]) : isEnd ? 59 : 0;
+    const sec = hasTime ? 0 : isEnd ? 59 : 0;
+    const d = new Date(year, month, day, hour, minute, sec);
+    if (!isNaN(d.getTime())) {
+      return { date: d, hasTime };
+    }
+  }
+
+  return null;
+};
+
+// イベント終了日時の表示整形（例: 11/28 11:59 または 11/28）
+const formatEventEndLabel = (dateObj, hasTime) => {
+  if (!dateObj) return '';
+  const md = `${dateObj.getMonth() + 1}/${dateObj.getDate()}`;
+  if (!hasTime) return md;
+  const hh = dateObj.getHours().toString().padStart(2, '0');
+  const mm = dateObj.getMinutes().toString().padStart(2, '0');
+  return `${md} ${hh}:${mm}`;
+};
+
 export default function App() {
   const [sheetData, setSheetData] = useState(null);
   const [isFirstLoading, setIsFirstLoading] = useState(true);
@@ -47,9 +101,11 @@ export default function App() {
   const API_URL =
     'https://script.google.com/macros/s/AKfycbwib0t7ry7W0YFitVtnwLp0FFI1hhMBMFNfpaWz_LqGRau5nB3PdnP2GGxIytCmRnvziA/exec';
 
-  const fetchLatestData = () => {
+  const fetchLatestData = (forceRefresh = false) => {
     setIsSyncing(true);
-    fetch(API_URL)
+    const url = forceRefresh ? `${API_URL}?refresh=1` : API_URL;
+
+    fetch(url)
       .then((res) => res.json())
       .then((result) => {
         setSheetData(result.data);
@@ -86,7 +142,7 @@ export default function App() {
       setIsFirstLoading(false);
     }
 
-    fetchLatestData();
+    fetchLatestData(false);
   }, []);
 
   // ページ切り替え時にメニューを閉じて一番上へスクロール
@@ -110,16 +166,17 @@ export default function App() {
     return str;
   };
 
-  // ホーム画面用のサマリー＆期限が近いToDo抽出
+  // ホーム画面用のサマリー＆統合タイムライン（ToDo＋イベント）抽出
   const dashboardStats = useMemo(() => {
     if (!sheetData) return null;
 
-    // 1. ToDoデータの集計
+    // 1. ToDoデータの集計（イベント連携完了判定用のMapも同時生成）
     const todoRaw = sheetData['ToDo'] || [];
     let remainingCount = 0;
     let urgentCount = 0;
     let completedCount = 0;
     const activeTasks = [];
+    const todoStatusByNo = new Map();
 
     for (let i = 2; i < todoRaw.length; i++) {
       const row = todoRaw[i];
@@ -127,7 +184,13 @@ export default function App() {
       const taskName = row[8] ? row[8].toString().trim() : '';
       if (!taskName) continue;
 
+      const noStr =
+        row[0] !== null && row[0] !== undefined ? row[0].toString().trim() : '';
       const status = row[9] ? row[9].toString().trim() : '未着手';
+      if (noStr) {
+        todoStatusByNo.set(noStr, status);
+      }
+
       const rawDays = row[4];
       const dueDate = formatDate(row[2]);
       const target =
@@ -149,36 +212,153 @@ export default function App() {
         completedCount++;
       } else {
         remainingCount++;
-        if (remainingDays !== null && remainingDays <= 7) {
+        const isWithin7Days = remainingDays !== null && remainingDays <= 7;
+        if (isWithin7Days) {
           urgentCount++;
         }
         activeTasks.push({
-          id: `${row[0] || i}-${i}`,
+          itemType: 'todo',
+          id: `todo-${row[0] || i}-${i}`,
           no: Number(row[0]) || i,
-          taskName,
-          status,
-          dueDate,
-          remainingDays,
-          target,
+          title: taskName,
           category,
+          target,
           priority,
+          remainingDays,
+          isWithin7Days,
+          datePrefix: '期限',
+          dateLabel: dueDate,
+          // 同日の場合は時間指定イベント（11:59など）の後ろに並べる
+          sortTimeInDay: 24 * 60,
         });
       }
     }
 
-    // 残日数が少ない順（期限が迫っている順）に並び替え、上位6件を取得
-    activeTasks.sort((a, b) => {
+    // 2. イベント予定シートの集計（開催中＆未完了のイベントを抽出）
+    const eventRaw = sheetData['イベント予定'] || [];
+    const activeEvents = [];
+    let endingSoonEventCount = 0;
+
+    if (eventRaw.length >= 2) {
+      const headers = (eventRaw[0] || []).map((h) =>
+        h !== null && h !== undefined ? h.toString().trim() : ''
+      );
+
+      const findCol = (keywords, fallback) => {
+        const idx = headers.findIndex((h) => keywords.some((kw) => h.includes(kw)));
+        return idx !== -1 ? idx : fallback;
+      };
+
+      const colTitle = findCol(['イベント名', 'タイトル', '名称'], 1);
+      const colCategory = findCol(['カテゴリ', '種別'], 0);
+      const colStart = findCol(['開始'], 2);
+      const colEnd = findCol(['終了'], 3);
+      const colTodoNo = findCol(['連携ToDo', 'ToDo No', 'ToDo連携'], -1);
+
+      const now = new Date();
+      const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+      for (let i = 1; i < eventRaw.length; i++) {
+        const row = eventRaw[i];
+        if (!row) continue;
+
+        const title = row[colTitle] ? row[colTitle].toString().trim() : '';
+        if (!title) continue;
+
+        const startParsed = parseEventDateTime(row[colStart], false);
+        const endParsed = parseEventDateTime(row[colEnd], true);
+        if (!endParsed) continue;
+
+        // すでに終了しているイベントは除外
+        if (endParsed.date.getTime() < now.getTime()) continue;
+
+        // まだ開始されていないイベントは除外
+        const startDate = startParsed ? startParsed.date : null;
+        const isStarted = !startDate || startDate.getTime() <= now.getTime();
+        if (!isStarted) continue;
+
+        // 連携ToDoがある場合は完了状況を確認（紐づくToDoがすべて「完了」なら除外）
+        let isLinkedTodo = false;
+        let isAllLinkedDone = false;
+        if (colTodoNo !== -1 && row[colTodoNo] !== null && row[colTodoNo] !== undefined) {
+          const linkedStr = row[colTodoNo].toString().trim();
+          if (linkedStr) {
+            const linkedNos = linkedStr
+              .split(/[,、\s/]+/)
+              .map((s) => s.replace(/^No\.?/i, '').trim())
+              .filter(Boolean);
+            if (linkedNos.length > 0) {
+              isLinkedTodo = true;
+              const matchedStatuses = linkedNos
+                .map((n) => todoStatusByNo.get(n))
+                .filter((st) => st !== undefined);
+              if (
+                matchedStatuses.length > 0 &&
+                matchedStatuses.every((st) => st === '完了')
+              ) {
+                isAllLinkedDone = true;
+              }
+            }
+          }
+        }
+        if (isAllLinkedDone) continue;
+
+        // 終了日（日付ベース）と今日の差分日数を計算
+        const endDayOnly = new Date(
+          endParsed.date.getFullYear(),
+          endParsed.date.getMonth(),
+          endParsed.date.getDate()
+        );
+        const remainingDays = Math.round(
+          (endDayOnly.getTime() - todayStart.getTime()) / 86400000
+        );
+        const isWithin7Days = remainingDays >= 0 && remainingDays <= 7;
+
+        if (isWithin7Days) {
+          endingSoonEventCount++;
+        }
+
+        const category =
+          colCategory !== -1 && row[colCategory]
+            ? row[colCategory].toString().trim()
+            : '';
+
+        activeEvents.push({
+          itemType: 'event',
+          id: `ev-${i}-${title}`,
+          no: i,
+          title,
+          category,
+          isLinkedTodo,
+          remainingDays,
+          isWithin7Days,
+          datePrefix: '終了',
+          dateLabel: formatEventEndLabel(endParsed.date, endParsed.hasTime),
+          sortTimeInDay: endParsed.date.getHours() * 60 + endParsed.date.getMinutes(),
+        });
+      }
+    }
+
+    // 3. ToDo と イベントを統合し、残り日数が短い順にソート
+    const combinedAll = [...activeTasks, ...activeEvents].sort((a, b) => {
       const aDays = a.remainingDays !== null ? a.remainingDays : 999999;
       const bDays = b.remainingDays !== null ? b.remainingDays : 999999;
       if (aDays !== bDays) return aDays - bDays;
+      if (a.sortTimeInDay !== b.sortTimeInDay) {
+        return a.sortTimeInDay - b.sortTimeInDay;
+      }
+      if (a.itemType !== b.itemType) {
+        return a.itemType === 'event' ? -1 : 1;
+      }
       return a.no - b.no;
     });
 
-    const totalTodo = remainingCount + completedCount;
-    const todoRate =
-      totalTodo > 0 ? Math.round((completedCount / totalTodo) * 100) : 0;
+    // ルール：7日以内はすべて表示／10件未満なら期限の短い順に最大10件表示
+    const within7Items = combinedAll.filter((item) => item.isWithin7Days);
+    const upcomingFeed =
+      within7Items.length >= 10 ? within7Items : combinedAll.slice(0, 10);
 
-    // 2. キャラ登録数
+    // 4. キャラ登録数
     const charRaw = sheetData['キャラ'] || [];
     let charCount = 0;
     for (let i = 1; i < charRaw.length; i++) {
@@ -195,9 +375,10 @@ export default function App() {
       remainingCount,
       urgentCount,
       completedCount,
-      totalTodo,
-      todoRate,
-      urgentTasks: activeTasks.slice(0, 6),
+      endingSoonEventCount,
+      activeEventCount: activeEvents.length,
+      upcomingFeed,
+      within7TotalCount: within7Items.length,
       charCount,
     };
   }, [sheetData]);
@@ -253,7 +434,7 @@ export default function App() {
         <div className="spinner"></div>
         <div className="loading-text">初回データを読み込み中...</div>
         <div style={{ color: '#666', marginTop: '10px', fontSize: '0.85rem' }}>
-          ※初回のみ30秒ほどかかります
+          ※初回のみ少し時間がかかります
         </div>
       </div>
     );
@@ -274,7 +455,7 @@ export default function App() {
 
     return (
       <div className="home-wrapper">
-        {/* 1. メインタイトル＆バージョン＆バージョン更新日 */}
+        {/* 1. メインタイトル＆バージョン＆バージョン更新日（全幅） */}
         <div className="home-hero">
           <h2 className="home-title">モンスト管理ボード</h2>
           <div className="home-meta-row">
@@ -292,7 +473,7 @@ export default function App() {
           </div>
         </div>
 
-        {/* 2. クイックステータスサマリー */}
+        {/* 2. クイックステータスサマリー4枚（全幅） */}
         {dashboardStats && (
           <div className="home-stats-grid">
             <div className="home-stat-box" onClick={() => handleSelectTab('ToDo')}>
@@ -311,12 +492,12 @@ export default function App() {
               </span>
             </div>
             <div
-              className="home-stat-box done"
-              onClick={() => handleSelectTab('ToDo')}
+              className="home-stat-box event-urgent"
+              onClick={() => handleSelectTab('イベント予定')}
             >
-              <span className="home-stat-label">✅ ToDo達成率</span>
+              <span className="home-stat-label">🗓️ 7日以内のイベント</span>
               <span className="home-stat-num">
-                {dashboardStats.todoRate} <small>%</small>
+                {dashboardStats.endingSoonEventCount} <small>件</small>
               </span>
             </div>
             <div className="home-stat-box" onClick={() => handleSelectTab('キャラ')}>
@@ -328,152 +509,213 @@ export default function App() {
           </div>
         )}
 
-        {/* 3. 今日やること（日別記録シート連携） */}
-        <div className="home-section">
-          <div className="home-section-header">
-            <div className="home-today-title-group">
-              <h3 className="home-section-title">
-                📅 今日やること（{todayDailyData.today.label}）
-              </h3>
-              {todayDailyData.isMonstDay && (
-                <span className="daily-monst-badge">🎉 モンストの日</span>
-              )}
-            </div>
-            <button
-              className="home-more-link"
-              onClick={() => handleSelectTab('日別記録')}
-            >
-              日別記録を開く →
-            </button>
-          </div>
+        {/* 3. コックピット2カラムエリア（PC: 左右2列 / スマホ: 縦1列） */}
+        <div className="home-cockpit-grid">
+          {/* 左カラム：今日やること ＋ シート・ページ一覧 */}
+          <div className="home-col-left">
+            {/* 今日やること（日別記録シート連携） */}
+            <div className="home-section">
+              <div className="home-section-header">
+                <div className="home-today-title-group">
+                  <h3 className="home-section-title">
+                    📅 今日やること（{todayDailyData.today.label}）
+                  </h3>
+                  {todayDailyData.isMonstDay && (
+                    <span className="daily-monst-badge">🎉 モンストの日</span>
+                  )}
+                </div>
+                <button
+                  className="home-more-link"
+                  onClick={() => handleSelectTab('日別記録')}
+                >
+                  日別記録を開く →
+                </button>
+              </div>
 
-          <div
-            className="home-today-card"
-            onClick={() => handleSelectTab('日別記録')}
-          >
-            {hasTodayTasks ? (
-              <div className="daily-group-rows">
-                {todayDailyData.entries.map((entry) => (
-                  <div
-                    key={entry.index}
-                    className={`daily-group-row ${entry.colorClass}`}
-                  >
-                    <span className="daily-group-pill">{entry.full}</span>
-                    <span
-                      className={`daily-group-text ${
-                        !entry.text ? 'empty-text' : ''
-                      }`}
-                    >
-                      {entry.text || '（記載なし）'}
-                    </span>
+              <div
+                className="home-today-card"
+                onClick={() => handleSelectTab('日別記録')}
+              >
+                {hasTodayTasks ? (
+                  <div className="daily-group-rows">
+                    {todayDailyData.entries.map((entry) => (
+                      <div
+                        key={entry.index}
+                        className={`daily-group-row ${entry.colorClass}`}
+                      >
+                        <span className="daily-group-pill">{entry.full}</span>
+                        <span
+                          className={`daily-group-text ${
+                            !entry.text ? 'empty-text' : ''
+                          }`}
+                        >
+                          {entry.text || '（記載なし）'}
+                        </span>
+                      </div>
+                    ))}
                   </div>
+                ) : (
+                  <div className="home-today-empty">
+                    今日の予定は未入力です（タップして日別記録を見る）
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 各ページ（シート）への遷移メニュー */}
+            <div className="home-section">
+              <h3 className="home-section-title">📂 シート・ページ一覧</h3>
+              <div className="home-nav-list">
+                {sheetButtons.map((item) => (
+                  <button
+                    key={item.id}
+                    className="home-nav-card"
+                    onClick={() => handleSelectTab(item.id)}
+                  >
+                    <div className="home-nav-left">
+                      <span className="home-nav-icon">{item.icon}</span>
+                      <div className="home-nav-text">
+                        <span className="home-nav-name">{item.label}</span>
+                        <span className="home-nav-desc">{item.desc}</span>
+                      </div>
+                    </div>
+                    <div className="home-nav-right">
+                      {item.id === 'ToDo' && dashboardStats && (
+                        <span className="home-nav-badge">
+                          残 {dashboardStats.remainingCount} 件
+                        </span>
+                      )}
+                      {item.id === 'イベント予定' &&
+                        dashboardStats &&
+                        (dashboardStats.endingSoonEventCount > 0 ? (
+                          <span className="home-nav-badge event-badge">
+                            7日以内 {dashboardStats.endingSoonEventCount} 件
+                          </span>
+                        ) : dashboardStats.activeEventCount > 0 ? (
+                          <span className="home-nav-badge event-active-badge">
+                            開催中 {dashboardStats.activeEventCount} 件
+                          </span>
+                        ) : null)}
+                      <span className="home-nav-arrow">→</span>
+                    </div>
+                  </button>
                 ))}
               </div>
-            ) : (
-              <div className="home-today-empty">
-                今日の予定は未入力です（タップして日別記録を見る）
+            </div>
+          </div>
+
+          {/* 右カラム：期限が近いToDo・イベント統合ピックアップ */}
+          <div className="home-col-right">
+            {dashboardStats && dashboardStats.upcomingFeed.length > 0 && (
+              <div className="home-section">
+                <div className="home-section-header">
+                  <h3 className="home-section-title">
+                    ⏳ 期限が近いToDo・イベント
+                  </h3>
+                  <div className="home-more-links-group">
+                    <button
+                      className="home-more-link"
+                      onClick={() => handleSelectTab('ToDo')}
+                    >
+                      ToDo →
+                    </button>
+                    <span className="home-more-sep">/</span>
+                    <button
+                      className="home-more-link"
+                      onClick={() => handleSelectTab('イベント予定')}
+                    >
+                      イベント →
+                    </button>
+                  </div>
+                </div>
+
+                <div className="home-urgent-list">
+                  {dashboardStats.upcomingFeed.map((item) => {
+                    const isEvent = item.itemType === 'event';
+                    const isCritical =
+                      item.remainingDays !== null && item.remainingDays <= 2;
+                    const isWarning =
+                      item.remainingDays !== null &&
+                      item.remainingDays > 2 &&
+                      item.remainingDays <= 7;
+
+                    const daysBadgeClass =
+                      item.remainingDays === null
+                        ? 'days-infinite'
+                        : isCritical
+                        ? 'days-urgent'
+                        : isWarning
+                        ? 'days-warning'
+                        : 'days-normal';
+
+                    const cardBorderClass = isCritical
+                      ? 'urgent-border'
+                      : isEvent
+                      ? 'home-event-card'
+                      : 'home-todo-card';
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`home-urgent-card ${cardBorderClass}`}
+                        onClick={() =>
+                          handleSelectTab(isEvent ? 'イベント予定' : 'ToDo')
+                        }
+                      >
+                        <div className="home-urgent-main">
+                          <span className="home-urgent-title">{item.title}</span>
+                          <div className="home-urgent-tags">
+                            <span
+                              className={`home-kind-badge ${
+                                isEvent ? 'kind-event' : 'kind-todo'
+                              }`}
+                            >
+                              {isEvent ? '🗓️ イベント' : '📋 ToDo'}
+                            </span>
+                            {item.category && (
+                              <span className="todo-cat-badge">{item.category}</span>
+                            )}
+                            {!isEvent && item.target && (
+                              <span className="todo-target-badge">
+                                対象: {item.target}
+                              </span>
+                            )}
+                            {isEvent && item.isLinkedTodo && (
+                              <span className="sch-todo-link-badge is-active">
+                                📋 ToDo連携中
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="home-urgent-right">
+                          <span className={`todo-days-badge ${daysBadgeClass}`}>
+                            {item.remainingDays === null ? (
+                              '♾️ 無期限'
+                            ) : item.remainingDays < 0 ? (
+                              `⚠️ ${Math.abs(item.remainingDays)}日超過`
+                            ) : item.remainingDays === 0 ? (
+                              isEvent ? '🔥 今日終了！' : '🔥 今日まで！'
+                            ) : (
+                              <>
+                                残り <strong>{item.remainingDays}</strong> 日
+                              </>
+                            )}
+                          </span>
+                          {item.dateLabel && (
+                            <span className="home-urgent-date">
+                              {item.datePrefix}: {item.dateLabel}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
         </div>
-
-        {/* 4. 各ページ（シート）への遷移メニュー */}
-        <div className="home-section">
-          <h3 className="home-section-title">📂 シート・ページ一覧</h3>
-          <div className="home-nav-list">
-            {sheetButtons.map((item) => (
-              <button
-                key={item.id}
-                className="home-nav-card"
-                onClick={() => handleSelectTab(item.id)}
-              >
-                <div className="home-nav-left">
-                  <span className="home-nav-icon">{item.icon}</span>
-                  <div className="home-nav-text">
-                    <span className="home-nav-name">{item.label}</span>
-                    <span className="home-nav-desc">{item.desc}</span>
-                  </div>
-                </div>
-                <div className="home-nav-right">
-                  {item.id === 'ToDo' && dashboardStats && (
-                    <span className="home-nav-badge">
-                      残 {dashboardStats.remainingCount} 件
-                    </span>
-                  )}
-                  <span className="home-nav-arrow">→</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* 5. 期限が短いToDoピックアップ */}
-        {dashboardStats && dashboardStats.urgentTasks.length > 0 && (
-          <div className="home-section">
-            <div className="home-section-header">
-              <h3 className="home-section-title">
-                ⏳ 期限が近いToDo（直近ピックアップ）
-              </h3>
-              <button
-                className="home-more-link"
-                onClick={() => handleSelectTab('ToDo')}
-              >
-                すべて見る →
-              </button>
-            </div>
-            <div className="home-urgent-list">
-              {dashboardStats.urgentTasks.map((task) => {
-                const isUrgent =
-                  task.remainingDays !== null && task.remainingDays <= 7;
-                return (
-                  <div
-                    key={task.id}
-                    className={`home-urgent-card ${isUrgent ? 'urgent-border' : ''}`}
-                    onClick={() => handleSelectTab('ToDo')}
-                  >
-                    <div className="home-urgent-main">
-                      <span className="home-urgent-title">{task.taskName}</span>
-                      <div className="home-urgent-tags">
-                        {task.category && (
-                          <span className="todo-cat-badge">{task.category}</span>
-                        )}
-                        {task.target && (
-                          <span className="todo-target-badge">
-                            対象: {task.target}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="home-urgent-right">
-                      <span
-                        className={`todo-days-badge ${
-                          isUrgent ? 'days-urgent' : 'days-warning'
-                        }`}
-                      >
-                        {task.remainingDays === null ? (
-                          '♾️ 無期限'
-                        ) : task.remainingDays < 0 ? (
-                          `⚠️ ${Math.abs(task.remainingDays)}日超過`
-                        ) : task.remainingDays === 0 ? (
-                          '🔥 今日まで！'
-                        ) : (
-                          <>
-                            残り <strong>{task.remainingDays}</strong> 日
-                          </>
-                        )}
-                      </span>
-                      {task.dueDate && (
-                        <span className="home-urgent-date">
-                          期限: {task.dueDate}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </div>
     );
   };
@@ -537,7 +779,11 @@ export default function App() {
             {isSyncing ? (
               <span className="syncing-text">🔄 同期中...</span>
             ) : (
-              <button className="sync-btn" onClick={fetchLatestData}>
+              <button
+                className="sync-btn"
+                onClick={() => fetchLatestData(true)}
+                title="シートから最新データを強制再読み込み"
+              >
                 最新: {lastSyncTime} ↻
               </button>
             )}
@@ -583,6 +829,13 @@ export default function App() {
                       {dashboardStats.remainingCount}
                     </span>
                   )}
+                  {item.id === 'イベント予定' &&
+                    dashboardStats &&
+                    dashboardStats.endingSoonEventCount > 0 && (
+                      <span className="drawer-item-count event-count">
+                        {dashboardStats.endingSoonEventCount}
+                      </span>
+                    )}
                 </button>
               ))}
             </div>
