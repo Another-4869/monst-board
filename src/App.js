@@ -564,7 +564,7 @@ export default function App() {
 
             {/* 各ページ（シート）への遷移メニュー */}
             <div className="home-section">
-              <h3 className="home-section-title">📂 シート・ページ一覧</h3>
+              <h3 className="home-section-title">📂 ページ一覧</h3>
               <div className="home-nav-list">
                 {sheetButtons.map((item) => (
                   <button
