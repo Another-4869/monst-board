@@ -1,8 +1,12 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { parseDailyDate } from './DailyLogTab';
+import {
+  matchesMultiSearch,
+  hasEffectiveSearchQuery,
+} from '../utils/searchHelper';
 
 // カテゴリ定義（表示順＆色）
-const CATEGORIES = [
+export const CATEGORIES = [
   { key: 'クエスト', label: 'クエスト', colorClass: 'cat-quest' },
   { key: 'コラボ', label: 'コラボ', colorClass: 'cat-collab' },
   { key: 'ガチャ', label: 'ガチャ', colorClass: 'cat-gacha' },
@@ -11,7 +15,7 @@ const CATEGORIES = [
 ];
 
 // 属性カラー定義（書庫5色など）
-const ATTR_COLOR_MAP = {
+export const ATTR_COLOR_MAP = {
   火: 'attr-fire',
   水: 'attr-water',
   木: 'attr-wood',
@@ -49,13 +53,6 @@ function resolveEventColMap(headerRow) {
     todoCheck: findIdx(/^ToDo化$/, 8),
     todoNo: findIdx(/^連携ToDo/, 9),
   };
-}
-
-// 検索用の文字列正規化（大文字小文字・全角半角の揺れを吸収）
-function normalizeSearchText(str) {
-  return String(str || '')
-    .normalize('NFKC')
-    .toLowerCase();
 }
 
 // 日時文字列・Date・ISO文字列を安全にDateへ変換
@@ -96,7 +93,22 @@ function toDateKey(d) {
   return `${y}-${m}-${day}`;
 }
 
-function formatDateTime(d) {
+// 手動完了の識別キー生成（App.jsのホーム画面と完全共通化）
+export function buildEventDoneKey(isPeriodic, title, startDate, endDate) {
+  const prefix = isPeriodic ? 'periodic' : 'official';
+  const cleanTitle = String(title || '').trim();
+  const sKey =
+    startDate instanceof Date && !isNaN(startDate.getTime())
+      ? toDateKey(startDate)
+      : '';
+  const eKey =
+    endDate instanceof Date && !isNaN(endDate.getTime())
+      ? toDateKey(endDate)
+      : '';
+  return `${prefix}::${cleanTitle}::${sKey}::${eKey}`;
+}
+
+export function formatEventDateTime(d) {
   if (!d) return '-';
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -104,6 +116,157 @@ function formatDateTime(d) {
   const hh = String(d.getHours()).padStart(2, '0');
   const mm = String(d.getMinutes()).padStart(2, '0');
   return `${y}/${m}/${day} ${hh}:${mm}`;
+}
+
+function getCategoryColorClass(category) {
+  const found = CATEGORIES.find((c) => c.key === category);
+  return found ? found.colorClass : 'cat-other';
+}
+
+function renderTodoLinkBadgeHelper(todoState, todoStatusLabel) {
+  if (todoState === 'done') {
+    return (
+      <span className="sch-todo-link-badge is-done" title="完了済み">
+        ✅ {todoStatusLabel || '完了'}
+      </span>
+    );
+  }
+  if (todoState === 'active' || todoState === 'pending') {
+    return (
+      <span
+        className="sch-todo-link-badge is-active"
+        title="ToDoシートに登録済み"
+      >
+        📋 {todoStatusLabel || 'ToDo'}
+      </span>
+    );
+  }
+  return null;
+}
+
+// 共通イベント詳細モーダル（イベント予定タブ＆ホーム画面の両方で使用）
+export function EventDetailModal({
+  event,
+  onClose,
+  onToggleManualDone,
+  isSaving = false,
+}) {
+  if (!event) return null;
+
+  return (
+    <div className="sch-modal-overlay" onClick={onClose}>
+      <div className="sch-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="sch-modal-header">
+          <h3 className="sch-modal-title">
+            {event.groupName
+              ? `${event.groupName}（${event.title}）`
+              : event.title}
+          </h3>
+          <button
+            className="sch-modal-close-x"
+            onClick={onClose}
+            aria-label="閉じる"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="sch-modal-badges">
+          <span
+            className={`sch-modal-badge ${getCategoryColorClass(
+              event.category
+            )}`}
+          >
+            {event.category}
+          </span>
+          {event.attrColor && ATTR_COLOR_MAP[event.attrColor] && (
+            <span
+              className={`sch-modal-badge ${ATTR_COLOR_MAP[event.attrColor]}`}
+            >
+              {event.attrColor}属性
+            </span>
+          )}
+          <span className="sch-modal-badge sch-badge-muted">
+            {event.sourceLabel || '公式発表'}
+          </span>
+          {renderTodoLinkBadgeHelper(event.todoState, event.todoStatusLabel)}
+        </div>
+
+        <div className="sch-modal-body">
+          <div className="sch-modal-row">
+            <strong>開始：</strong>
+            <span>{formatEventDateTime(event.start)}（日本時間）</span>
+          </div>
+          <div className="sch-modal-row">
+            <strong>終了：</strong>
+            <span>{formatEventDateTime(event.end)}（日本時間）</span>
+          </div>
+
+          {event.linkedTodos && event.linkedTodos.length > 0 && (
+            <div className="sch-modal-linked-todos">
+              <div className="sch-modal-linked-heading">📋 連携中のToDo</div>
+              {event.linkedTodos.map((t) => (
+                <div
+                  key={t.id}
+                  className={`sch-modal-linked-item ${t.isDone ? 'is-done' : ''}`}
+                >
+                  <span className="sch-linked-no">No.{t.no}</span>
+                  <span className="sch-linked-status">
+                    {t.isDone ? '✅ 完了' : t.status}
+                  </span>
+                  <span className="sch-linked-title">{t.title}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {event.url ? (
+            <a
+              href={event.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="sch-source-link"
+            >
+              情報の出典を開く ↗
+            </a>
+          ) : (
+            <p className="sch-modal-hint">
+              「予定」シートの毎月サイクルから自動補完された定期イベントです。
+            </p>
+          )}
+        </div>
+
+        <div className="sch-modal-footer sch-modal-footer-split">
+          <div className="sch-modal-footer-left">
+            {event.isTodoDone ? (
+              <span className="sch-modal-done-note">
+                📋 連携ToDoの完了により完了済
+              </span>
+            ) : onToggleManualDone ? (
+              <button
+                type="button"
+                className={`sch-manual-done-btn ${
+                  event.isManualDone ? 'is-undo' : ''
+                }`}
+                disabled={isSaving}
+                onClick={onToggleManualDone}
+              >
+                {isSaving
+                  ? '🔄 保存中...'
+                  : event.isManualDone
+                  ? '↩️ 未完了に戻す'
+                  : '✅ 完了扱いにする'}
+              </button>
+            ) : null}
+          </div>
+
+          <button className="sch-modal-close-btn" onClick={onClose}>
+            閉じる
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function startOfDay(d) {
@@ -114,13 +277,6 @@ function addDays(d, days) {
   const res = new Date(d);
   res.setDate(res.getDate() + days);
   return res;
-}
-
-function getMonday(d) {
-  const base = startOfDay(d);
-  const day = base.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  return addDays(base, diff);
 }
 
 function diffDays(targetDate, baseDate) {
@@ -166,7 +322,7 @@ function calcHalfDayRange(evStart, evEnd, rangeStartDate, totalDays) {
   };
 }
 
-export default function ScheduleTab({ allData, data }) {
+export default function ScheduleTab({ allData, data, onToggleManualDone }) {
   const sheets = allData || data || {};
 
   // PCは週表示、スマホ幅（768px未満）は自動で日表示スタート
@@ -186,6 +342,15 @@ export default function ScheduleTab({ allData, data }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [selectedTodoDay, setSelectedTodoDay] = useState(null);
+  const [isSavingManualDone, setIsSavingManualDone] = useState(false);
+
+  // GASと同期される手動完了キーのSet
+  const manualDoneSet = useMemo(() => {
+    const arr = Array.isArray(sheets._manualDoneEvents)
+      ? sheets._manualDoneEvents
+      : [];
+    return new Set(arr);
+  }, [sheets._manualDoneEvents]);
 
   // ESCキーでモーダルを閉じる
   useEffect(() => {
@@ -200,16 +365,16 @@ export default function ScheduleTab({ allData, data }) {
   }, []);
 
   const todayKey = useMemo(() => toDateKey(new Date()), []);
-  const isSearching = searchQuery.trim().length > 0;
+  const isSearching = hasEffectiveSearchQuery(searchQuery);
 
-  // 表示する日付配列を計算
+  // 表示する日付配列を計算（週表示は「今日／基準日が真ん中」の前3日＋後3日）
   const visibleDays = useMemo(() => {
     if (viewMode === 'day') {
       return [startOfDay(anchorDate)];
     }
     if (viewMode === 'week') {
-      const mon = getMonday(anchorDate);
-      return Array.from({ length: 7 }, (_, i) => addDays(mon, i));
+      const start = addDays(startOfDay(anchorDate), -3);
+      return Array.from({ length: 7 }, (_, i) => addDays(start, i));
     }
     const y = anchorDate.getFullYear();
     const m = anchorDate.getMonth();
@@ -286,7 +451,7 @@ export default function ScheduleTab({ allData, data }) {
     return { todosByDate: byDate, todosByNo: byNo };
   }, [sheets]);
 
-  // 1. 「イベント予定」シートから公式イベントを読み込み（見出し名で列位置を自動解決）
+  // 1. 「イベント予定」シートから公式イベントを読み込み
   const { officialEvents, lastFetchedText } = useMemo(() => {
     const rows = sheets['イベント予定'] || [];
     if (rows.length < 2) return { officialEvents: [], lastFetchedText: '' };
@@ -318,7 +483,7 @@ export default function ScheduleTab({ allData, data }) {
       if (!start || !end) continue;
 
       if (fetched) {
-        const fStr = formatDateTime(fetched);
+        const fStr = formatEventDateTime(fetched);
         if (!latestFetched || fStr > latestFetched) latestFetched = fStr;
       }
 
@@ -330,19 +495,25 @@ export default function ScheduleTab({ allData, data }) {
         : [];
       const linkedTodos = linkedNos.map((n) => todosByNo[n]).filter(Boolean);
 
+      const doneKey = buildEventDoneKey(false, title, start, end);
+      const isManualDone = manualDoneSet.has(doneKey);
+
       let todoState = 'none';
       let todoStatusLabel = '';
+      let isTodoDone = false;
 
-      if (linkedTodos.length > 0) {
-        if (linkedTodos.every((t) => t.isDone)) {
-          todoState = 'done';
-          todoStatusLabel = '完了';
-        } else {
-          todoState = 'active';
-          todoStatusLabel = linkedTodos.some((t) => t.status === '対応中')
-            ? '対応中'
-            : 'ToDo';
-        }
+      if (linkedTodos.length > 0 && linkedTodos.every((t) => t.isDone)) {
+        todoState = 'done';
+        todoStatusLabel = '完了';
+        isTodoDone = true;
+      } else if (isManualDone) {
+        todoState = 'done';
+        todoStatusLabel = '完了済';
+      } else if (linkedTodos.length > 0) {
+        todoState = 'active';
+        todoStatusLabel = linkedTodos.some((t) => t.status === '対応中')
+          ? '対応中'
+          : 'ToDo';
       } else if (todoChecked) {
         todoState = 'pending';
         todoStatusLabel = 'ToDo';
@@ -350,6 +521,7 @@ export default function ScheduleTab({ allData, data }) {
 
       list.push({
         id: `official-${i}`,
+        doneKey,
         category: CATEGORIES.some((c) => c.key === category) ? category : 'その他',
         title,
         start,
@@ -363,10 +535,12 @@ export default function ScheduleTab({ allData, data }) {
         linkedTodos,
         todoState,
         todoStatusLabel,
+        isTodoDone,
+        isManualDone,
       });
     }
     return { officialEvents: list, lastFetchedText: latestFetched };
-  }, [sheets, todosByNo]);
+  }, [sheets, todosByNo, manualDoneSet]);
 
   // 2. 「予定」シートから定期イベを生成し、公式イベントと重複するサイクルは除外
   const periodicEvents = useMemo(() => {
@@ -453,8 +627,12 @@ export default function ScheduleTab({ allData, data }) {
 
         if (isDuplicatedWithOfficial) return;
 
+        const doneKey = buildEventDoneKey(true, tpl.name, start, end);
+        const isManualDone = manualDoneSet.has(doneKey);
+
         generated.push({
           id: `periodic-${tIdx}-${y}-${m}`,
+          doneKey,
           category: 'クエスト',
           title: tpl.name,
           start,
@@ -466,14 +644,62 @@ export default function ScheduleTab({ allData, data }) {
           isPeriodic: true,
           todoChecked: false,
           linkedTodos: [],
-          todoState: 'none',
-          todoStatusLabel: '',
+          todoState: isManualDone ? 'done' : 'none',
+          todoStatusLabel: isManualDone ? '完了済' : '',
+          isTodoDone: false,
+          isManualDone,
         });
       });
     });
 
     return generated;
-  }, [sheets, rangeStart, rangeEnd, officialEvents]);
+  }, [sheets, rangeStart, rangeEnd, officialEvents, manualDoneSet]);
+
+  // モーダルを開いたまま完了切替した際にも最新状態を即時反映
+  const activeSelectedEvent = useMemo(() => {
+    if (!selectedEvent) return null;
+    const isManualDone = manualDoneSet.has(selectedEvent.doneKey);
+    const isDone = selectedEvent.isTodoDone || isManualDone;
+    return {
+      ...selectedEvent,
+      isManualDone,
+      todoState: isDone
+        ? 'done'
+        : selectedEvent.linkedTodos && selectedEvent.linkedTodos.length > 0
+        ? 'active'
+        : selectedEvent.todoChecked
+        ? 'pending'
+        : 'none',
+      todoStatusLabel: selectedEvent.isTodoDone
+        ? '完了'
+        : isManualDone
+        ? '完了済'
+        : selectedEvent.linkedTodos && selectedEvent.linkedTodos.length > 0
+        ? selectedEvent.linkedTodos.some((t) => t.status === '対応中')
+          ? '対応中'
+          : 'ToDo'
+        : selectedEvent.todoChecked
+        ? 'ToDo'
+        : '',
+    };
+  }, [selectedEvent, manualDoneSet]);
+
+  const handleClickManualDone = async () => {
+    if (!activeSelectedEvent || !onToggleManualDone || isSavingManualDone) {
+      return;
+    }
+    const nextDone = !activeSelectedEvent.isManualDone;
+    setIsSavingManualDone(true);
+    try {
+      await onToggleManualDone(
+        activeSelectedEvent.doneKey,
+        nextDone,
+        activeSelectedEvent.end ? activeSelectedEvent.end.getTime() : null
+      );
+    } finally {
+      setIsSavingManualDone(false);
+    }
+  };
 
   // 3. 表示期間内の全イベントを統合＆カテゴリごとにグループ行を構築
   const { groupedByCategory, totalVisibleCount, hiddenDoneCount } = useMemo(() => {
@@ -487,6 +713,7 @@ export default function ScheduleTab({ allData, data }) {
         a.end - b.end || a.start - b.start || a.title.localeCompare(b.title)
     );
 
+    const nowMs = Date.now();
     const result = {};
     let rowTotal = 0;
     let hiddenDone = 0;
@@ -523,12 +750,15 @@ export default function ScheduleTab({ allData, data }) {
           row.items.length > 0 && row.items.every((it) => it.todoState === 'done');
         const anyActive = row.items.some((it) => it.todoState === 'active');
         const anyPending = row.items.some((it) => it.todoState === 'pending');
+        const isEnded = row.maxEnd < nowMs;
 
         let todoState = 'none';
         let todoStatusLabel = '';
         if (allDone) {
           todoState = 'done';
-          todoStatusLabel = '完了';
+          todoStatusLabel = row.items.every((it) => it.isTodoDone)
+            ? '完了'
+            : '完了済';
         } else if (anyActive) {
           todoState = 'active';
           todoStatusLabel = row.items.some((it) => it.todoStatusLabel === '対応中')
@@ -539,7 +769,7 @@ export default function ScheduleTab({ allData, data }) {
           todoStatusLabel = 'ToDo';
         }
 
-        return { ...row, todoState, todoStatusLabel };
+        return { ...row, todoState, todoStatusLabel, isEnded };
       });
 
       if (hideDoneEvents) {
@@ -548,11 +778,16 @@ export default function ScheduleTab({ allData, data }) {
         hiddenDone += beforeLen - rowsArr.length;
       }
 
-      // 並び順：未完了が上・完了済みがカテゴリ最下部 → 終了日時が早い順 → 開始日時が早い順 → タイトル順
+      // 並び順：①未完了（開催中・今後） → ②完了済 → ③期間終了（現在時刻より前に終了）
       rowsArr.sort((a, b) => {
-        const aDone = a.todoState === 'done' ? 1 : 0;
-        const bDone = b.todoState === 'done' ? 1 : 0;
-        if (aDone !== bDone) return aDone - bDone;
+        const getRank = (r) => {
+          if (r.isEnded) return 2;
+          if (r.todoState === 'done') return 1;
+          return 0;
+        };
+        const aRank = getRank(a);
+        const bRank = getRank(b);
+        if (aRank !== bRank) return aRank - bRank;
         return (
           a.maxEnd - b.maxEnd ||
           a.minStart - b.minStart ||
@@ -571,23 +806,16 @@ export default function ScheduleTab({ allData, data }) {
     };
   }, [officialEvents, periodicEvents, enabledCats, hideDoneEvents, rangeStart, rangeEnd]);
 
-  // 3.5 全期間キーワード検索
+  // 3.5 全期間キーワード検索（,区切りでOR / スペース区切りでAND）
   const searchResults = useMemo(() => {
-    const trimmed = searchQuery.trim();
-    if (!trimmed) return [];
-
-    const tokens = normalizeSearchText(trimmed)
-      .split(/\s+/)
-      .filter(Boolean);
+    if (!hasEffectiveSearchQuery(searchQuery)) return [];
 
     return officialEvents
       .filter((ev) => {
         if (!enabledCats[ev.category]) return false;
         if (hideDoneEvents && ev.todoState === 'done') return false;
-        const haystack = normalizeSearchText(
-          `${ev.title} ${ev.groupName} ${ev.category} ${ev.attrColor}`
-        );
-        return tokens.every((tk) => haystack.includes(tk));
+        const haystack = `${ev.title} ${ev.groupName} ${ev.category} ${ev.attrColor}`;
+        return matchesMultiSearch(haystack, searchQuery);
       })
       .sort(
         (a, b) =>
@@ -683,13 +911,7 @@ export default function ScheduleTab({ allData, data }) {
     if (ev.attrColor && ATTR_COLOR_MAP[ev.attrColor]) {
       return ATTR_COLOR_MAP[ev.attrColor];
     }
-    const found = CATEGORIES.find((c) => c.key === ev.category);
-    return found ? found.colorClass : 'cat-other';
-  };
-
-  const getCategoryColorOnly = (category) => {
-    const found = CATEGORIES.find((c) => c.key === category);
-    return found ? found.colorClass : 'cat-other';
+    return getCategoryColorClass(ev.category);
   };
 
   const getEventStatusInfo = (ev) => {
@@ -703,28 +925,8 @@ export default function ScheduleTab({ allData, data }) {
     return { label: '開催中', className: 'is-active' };
   };
 
-  const renderTodoLinkBadge = (todoState, todoStatusLabel) => {
-    if (todoState === 'done') {
-      return (
-        <span className="sch-todo-link-badge is-done" title="紐づくToDoは完了済み">
-          ✅ 完了
-        </span>
-      );
-    }
-    if (todoState === 'active' || todoState === 'pending') {
-      return (
-        <span
-          className="sch-todo-link-badge is-active"
-          title="ToDoシートに登録済み"
-        >
-          📋 {todoStatusLabel || 'ToDo'}
-        </span>
-      );
-    }
-    return null;
-  };
-
   const dayTodos = todosByDate[toDateKey(anchorDate)] || [];
+  const cornerRefDate = viewMode === 'week' ? anchorDate : rangeStart;
 
   return (
     <div className="schedule-container">
@@ -840,7 +1042,7 @@ export default function ScheduleTab({ allData, data }) {
             <input
               type="text"
               className="sch-search-input"
-              placeholder="全期間検索（例: STARLIGHT、書庫）"
+              placeholder="全期間検索（,区切りで複数 例: 書庫,神殿）"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -901,13 +1103,13 @@ export default function ScheduleTab({ allData, data }) {
                     <div className="sch-search-card-main">
                       <div className="sch-search-badges">
                         <span
-                          className={`sch-modal-badge ${getCategoryColorOnly(
+                          className={`sch-modal-badge ${getCategoryColorClass(
                             ev.category
                           )}`}
                         >
                           {ev.category}
                         </span>
-                        {ev.attrColor && (
+                        {ev.attrColor && ATTR_COLOR_MAP[ev.attrColor] && (
                           <span
                             className={`sch-modal-badge ${ATTR_COLOR_MAP[ev.attrColor]}`}
                           >
@@ -917,13 +1119,13 @@ export default function ScheduleTab({ allData, data }) {
                         <span className={`sch-status-badge ${status.className}`}>
                           {status.label}
                         </span>
-                        {renderTodoLinkBadge(ev.todoState, ev.todoStatusLabel)}
+                        {renderTodoLinkBadgeHelper(ev.todoState, ev.todoStatusLabel)}
                       </div>
                       <div className="sch-search-title">
                         {ev.groupName ? `${ev.groupName}：${ev.title}` : ev.title}
                       </div>
                       <div className="sch-search-time">
-                        {formatDateTime(ev.start)} 〜 {formatDateTime(ev.end)}
+                        {formatEventDateTime(ev.start)} 〜 {formatEventDateTime(ev.end)}
                       </div>
                     </div>
 
@@ -1016,12 +1218,12 @@ export default function ScheduleTab({ allData, data }) {
                             {ev.groupName ? `${ev.groupName}：${ev.title}` : ev.title}
                           </span>
                           <div className="sch-day-ev-right-meta">
-                            {renderTodoLinkBadge(ev.todoState, ev.todoStatusLabel)}
+                            {renderTodoLinkBadgeHelper(ev.todoState, ev.todoStatusLabel)}
                             <span className="sch-day-ev-source">{ev.sourceLabel}</span>
                           </div>
                         </div>
                         <div className="sch-day-ev-time">
-                          {formatDateTime(ev.start)} 〜 {formatDateTime(ev.end)}
+                          {formatEventDateTime(ev.start)} 〜 {formatEventDateTime(ev.end)}
                         </div>
                       </button>
                     ))}
@@ -1043,11 +1245,11 @@ export default function ScheduleTab({ allData, data }) {
                 viewMode === 'month' ? `${220 + visibleDays.length * 46}px` : '780px',
             }}
           >
-            {/* 日付ヘッダー行（縦スクロール時に上部固定） */}
+            {/* 日付ヘッダー行 */}
             <div className="sch-gantt-header-row">
               <div className="sch-label-col sch-header-corner">
-                <span className="sch-corner-year">{rangeStart.getFullYear()}年</span>
-                <span className="sch-corner-month">{rangeStart.getMonth() + 1}月</span>
+                <span className="sch-corner-year">{cornerRefDate.getFullYear()}年</span>
+                <span className="sch-corner-month">{cornerRefDate.getMonth() + 1}月</span>
               </div>
               <div
                 className="sch-timeline-grid"
@@ -1094,7 +1296,7 @@ export default function ScheduleTab({ allData, data }) {
               </div>
             </div>
 
-            {/* カテゴリ別ブロック（コラボ非開催時は非表示） */}
+            {/* カテゴリ別ブロック */}
             {CATEGORIES.filter((c) => enabledCats[c.key]).map((cat) => {
               const rows = groupedByCategory[cat.key] || [];
               if (cat.key === 'コラボ' && rows.length === 0) return null;
@@ -1113,9 +1315,8 @@ export default function ScheduleTab({ allData, data }) {
                         key={row.rowKey}
                         className={`sch-gantt-row ${
                           row.todoState === 'done' ? 'is-done-row' : ''
-                        }`}
+                        } ${row.isEnded ? 'is-ended-row' : ''}`}
                       >
-                        {/* 左固定：イベント名＋ToDo連携バッジ */}
                         <div
                           className="sch-label-col sch-row-label"
                           onClick={() => {
@@ -1127,11 +1328,10 @@ export default function ScheduleTab({ allData, data }) {
                           </div>
                           <div className="sch-row-sub-line">
                             <span className="sch-row-sub">{row.subLabel}</span>
-                            {renderTodoLinkBadge(row.todoState, row.todoStatusLabel)}
+                            {renderTodoLinkBadgeHelper(row.todoState, row.todoStatusLabel)}
                           </div>
                         </div>
 
-                        {/* 右側：タイムライン＋バー描画 */}
                         <div className="sch-timeline-area">
                           <div
                             className="sch-timeline-bg"
@@ -1175,7 +1375,7 @@ export default function ScheduleTab({ allData, data }) {
                                     left: `${pos.leftPct}%`,
                                     width: `${pos.widthPct}%`,
                                   }}
-                                  title={`${ev.title}\n${formatDateTime(ev.start)} 〜 ${formatDateTime(
+                                  title={`${ev.title}\n${formatEventDateTime(ev.start)} 〜 ${formatEventDateTime(
                                     ev.end
                                   )}`}
                                   onClick={() => setSelectedEvent(ev)}
@@ -1200,108 +1400,17 @@ export default function ScheduleTab({ allData, data }) {
 
       {/* フッター注記 */}
       <div className="schedule-footer-note">
-        <span>青＝クエスト / 黄＝コラボ / 橙＝ガチャ / 緑＝キャンペーン / 紫＝その他 / 灰＝ToDo完了済（書庫は属性5色）。</span>
-        <span>日付クリックで「日表示」、バー・📋クリックで詳細を確認できます。</span>
+        <span>青＝クエスト / 黄＝コラボ / 橙＝ガチャ / 緑＝キャンペーン / 紫＝その他 / 灰＝完了済（書庫は属性5色）。</span>
+        <span>日付クリックで「日表示」、バー・📋クリックで詳細・手動完了の切替ができます。</span>
       </div>
 
-      {/* イベント詳細モーダル */}
-      {selectedEvent && (
-        <div className="sch-modal-overlay" onClick={() => setSelectedEvent(null)}>
-          <div className="sch-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="sch-modal-header">
-              <h3 className="sch-modal-title">
-                {selectedEvent.groupName
-                  ? `${selectedEvent.groupName}（${selectedEvent.title}）`
-                  : selectedEvent.title}
-              </h3>
-              <button
-                className="sch-modal-close-x"
-                onClick={() => setSelectedEvent(null)}
-                aria-label="閉じる"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="sch-modal-badges">
-              <span
-                className={`sch-modal-badge ${getCategoryColorOnly(
-                  selectedEvent.category
-                )}`}
-              >
-                {selectedEvent.category}
-              </span>
-              {selectedEvent.attrColor && (
-                <span
-                  className={`sch-modal-badge ${ATTR_COLOR_MAP[selectedEvent.attrColor]}`}
-                >
-                  {selectedEvent.attrColor}属性
-                </span>
-              )}
-              <span className="sch-modal-badge sch-badge-muted">
-                {selectedEvent.sourceLabel}
-              </span>
-              {renderTodoLinkBadge(
-                selectedEvent.todoState,
-                selectedEvent.todoStatusLabel
-              )}
-            </div>
-
-            <div className="sch-modal-body">
-              <div className="sch-modal-row">
-                <strong>開始：</strong>
-                <span>{formatDateTime(selectedEvent.start)}（日本時間）</span>
-              </div>
-              <div className="sch-modal-row">
-                <strong>終了：</strong>
-                <span>{formatDateTime(selectedEvent.end)}（日本時間）</span>
-              </div>
-
-              {selectedEvent.linkedTodos && selectedEvent.linkedTodos.length > 0 && (
-                <div className="sch-modal-linked-todos">
-                  <div className="sch-modal-linked-heading">📋 連携中のToDo</div>
-                  {selectedEvent.linkedTodos.map((t) => (
-                    <div
-                      key={t.id}
-                      className={`sch-modal-linked-item ${t.isDone ? 'is-done' : ''}`}
-                    >
-                      <span className="sch-linked-no">No.{t.no}</span>
-                      <span className="sch-linked-status">
-                        {t.isDone ? '✅ 完了' : t.status}
-                      </span>
-                      <span className="sch-linked-title">{t.title}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {selectedEvent.url ? (
-                <a
-                  href={selectedEvent.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="sch-source-link"
-                >
-                  情報の出典を開く ↗
-                </a>
-              ) : (
-                <p className="sch-modal-hint">
-                  「予定」シートの毎月サイクルから自動補完された定期イベントです。
-                </p>
-              )}
-            </div>
-
-            <div className="sch-modal-footer">
-              <button
-                className="sch-modal-close-btn"
-                onClick={() => setSelectedEvent(null)}
-              >
-                閉じる
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* 共通イベント詳細モーダル */}
+      <EventDetailModal
+        event={activeSelectedEvent}
+        onClose={() => setSelectedEvent(null)}
+        onToggleManualDone={onToggleManualDone ? handleClickManualDone : null}
+        isSaving={isSavingManualDone}
+      />
 
       {/* ToDo期限モーダル */}
       {selectedTodoDay && (

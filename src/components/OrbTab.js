@@ -1,4 +1,42 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import {
+  matchesMultiSearch,
+  hasEffectiveSearchQuery,
+} from '../utils/searchHelper';
+
+const ACCOUNT_ORDER = [
+  '1', '2', '3', '4',
+  '5', '7', '9',
+  '6', '8', '01',
+  '02', '04', '06',
+  '03', '05', '07',
+  '0',
+];
+const GROUP_TARGETS = ['共通', 'メイン,サブ', 'メイン', 'サブ'];
+
+const formatOrbDate = (val) => {
+  if (!val) return '';
+  const str = val.toString().trim();
+  if (str.includes('T')) {
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      return `${d.getFullYear()}/${(d.getMonth() + 1)
+        .toString()
+        .padStart(2, '0')}/${d.getDate().toString().padStart(2, '0')}`;
+    }
+  }
+  return str;
+};
+
+const getAccountGroupClass = (accName) => {
+  if (['1', '2', '3', '4'].includes(accName)) return 'orb-group-yellow';
+  if (['5', '7', '9'].includes(accName)) return 'orb-group-orange';
+  if (['6', '8', '01'].includes(accName)) return 'orb-group-blue';
+  if (['02', '04', '06'].includes(accName)) return 'orb-group-green';
+  if (['03', '05', '07'].includes(accName)) return 'orb-group-pink';
+  if (accName === '0') return 'orb-group-zero';
+  return '';
+};
 
 export default function OrbTab({ data }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -6,73 +44,35 @@ export default function OrbTab({ data }) {
   const [selectedCategory, setSelectedCategory] = useState('すべて');
   const [isCatOpen, setIsCatOpen] = useState(false);
   const [newestFirst, setNewestFirst] = useState(true);
-  const [isTwoCol, setIsTwoCol] = useState(false); // 🌟 1列 / 2列の表示切り替え
-  const [visibleCount, setVisibleCount] = useState(50); // 🌟 縦に伸びすぎないよう初期50件表示
+  const [isTwoCol, setIsTwoCol] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(50);
 
-  if (!data || data.length < 6) {
-    return (
-      <div className="generic-table-wrapper">
-        オーブ推移データがありません。
-      </div>
-    );
-  }
+  const catDropdownRef = useRef(null);
 
-  // 🌟 ご指定のグループ順（1,2,3,4, 5,7,9, 6,8,01, 02,04,06, 03,05,07, 0）
-  const ACCOUNT_ORDER = [
-    '1',
-    '2',
-    '3',
-    '4',
-    '5',
-    '7',
-    '9',
-    '6',
-    '8',
-    '01',
-    '02',
-    '04',
-    '06',
-    '03',
-    '05',
-    '07',
-    '0',
-  ];
-  const GROUP_TARGETS = ['共通', 'メイン,サブ', 'メイン', 'サブ'];
-
-  const toggleTarget = (targetName) => {
-    setSelectedTargets((prev) =>
-      prev.includes(targetName)
-        ? prev.filter((t) => t !== targetName)
-        : [...prev, targetName]
-    );
-  };
-
-  const formatDate = (val) => {
-    if (!val) return '';
-    const str = val.toString().trim();
-    if (str.includes('T')) {
-      const d = new Date(str);
-      if (!isNaN(d.getTime())) {
-        return `${d.getFullYear()}/${(d.getMonth() + 1)
-          .toString()
-          .padStart(2, '0')}/${d.getDate().toString().padStart(2, '0')}`;
+  useEffect(() => {
+    if (!isCatOpen) return;
+    const handleClickOutside = (e) => {
+      if (catDropdownRef.current && !catDropdownRef.current.contains(e.target)) {
+        setIsCatOpen(false);
       }
-    }
-    return str;
-  };
-
-  const getAccountGroupClass = (accName) => {
-    if (['1', '2', '3', '4'].includes(accName)) return 'orb-group-yellow';
-    if (['5', '7', '9'].includes(accName)) return 'orb-group-orange';
-    if (['6', '8', '01'].includes(accName)) return 'orb-group-blue';
-    if (['02', '04', '06'].includes(accName)) return 'orb-group-green';
-    if (['03', '05', '07'].includes(accName)) return 'orb-group-pink';
-    if (accName === '0') return 'orb-group-zero';
-    return '';
-  };
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setIsCatOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isCatOpen]);
 
   // 1. G1:L6からオーブ数を読み取り、指定の順番に整列
   const { accountList, totalOrbs } = useMemo(() => {
+    if (!data || data.length < 6) {
+      return { accountList: [], totalOrbs: 0 };
+    }
+
     const pairs = [
       { nameRow: 0, valRow: 1 },
       { nameRow: 2, valRow: 3 },
@@ -112,12 +112,14 @@ export default function OrbTab({ data }) {
 
   // 2. 7行目以降から履歴データを抽出
   const historyLogs = useMemo(() => {
+    if (!data || data.length < 6) return [];
+
     const logs = [];
     for (let i = 6; i < data.length; i++) {
       const row = data[i];
       if (!row) continue;
 
-      const date = formatDate(row[0]);
+      const date = formatOrbDate(row[0]);
       const target =
         row[1] !== null && row[1] !== undefined ? row[1].toString().trim() : '';
       const diffRaw = row[2];
@@ -155,7 +157,25 @@ export default function OrbTab({ data }) {
     return ['すべて', ...Array.from(set)];
   }, [historyLogs]);
 
-  // 3. フィルタリング
+  if (!data || data.length < 6) {
+    return (
+      <div className="generic-table-wrapper">
+        オーブ推移データがありません。
+      </div>
+    );
+  }
+
+  const toggleTarget = (targetName) => {
+    setSelectedTargets((prev) =>
+      prev.includes(targetName)
+        ? prev.filter((t) => t !== targetName)
+        : [...prev, targetName]
+    );
+  };
+
+  const hasSearch = hasEffectiveSearchQuery(searchTerm);
+
+  // 3. フィルタリング（,区切りでOR / スペース区切りでAND検索対応）
   const filteredLogs = historyLogs.filter((log) => {
     if (selectedTargets.length > 0) {
       const rawTarget = log.target;
@@ -175,13 +195,9 @@ export default function OrbTab({ data }) {
       return false;
     }
 
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
-      const matchCat = log.category.toLowerCase().includes(term);
-      const matchNote = log.note.toLowerCase().includes(term);
-      const matchDate = log.date.toLowerCase().includes(term);
-      const matchTarget = log.target.toLowerCase().includes(term);
-      if (!matchCat && !matchNote && !matchDate && !matchTarget) return false;
+    if (hasSearch) {
+      const haystack = `${log.date} ${log.target} ${log.category} ${log.note}`;
+      if (!matchesMultiSearch(haystack, searchTerm)) return false;
     }
 
     return true;
@@ -237,7 +253,7 @@ export default function OrbTab({ data }) {
             type="text"
             className="search-input"
             style={{ marginBottom: 0 }}
-            placeholder="備考・カテゴリ・日付で検索（例: 書庫、トレイル、2026/11）..."
+            placeholder="備考・カテゴリ・日付で検索（,区切りで複数 例: 書庫,ガチャ）..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -318,7 +334,7 @@ export default function OrbTab({ data }) {
           >
             カテゴリ:
           </span>
-          <div className="orb-cat-dropdown-wrap">
+          <div className="orb-cat-dropdown-wrap" ref={catDropdownRef}>
             <button
               className="orb-cat-dropdown-btn"
               onClick={() => setIsCatOpen(!isCatOpen)}
@@ -360,7 +376,7 @@ export default function OrbTab({ data }) {
         </div>
       </div>
 
-      {/* 🌟 下部：引き締まったテーブル形式の履歴リスト */}
+      {/* 下部：履歴リスト */}
       <div
         className={`orb-table-container ${isTwoCol ? 'two-col' : 'one-col'}`}
       >

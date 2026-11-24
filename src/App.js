@@ -11,7 +11,10 @@ import DailyLogTab, {
   getTodayDateInfo,
   isMonstDayDate,
 } from './components/DailyLogTab';
-import ScheduleTab from './components/ScheduleTab';
+import ScheduleTab, {
+  buildEventDoneKey,
+  EventDetailModal,
+} from './components/ScheduleTab';
 import ChangelogTab, { CHANGELOG_DATA } from './components/ChangelogTab';
 
 // ChangelogTab.js の一番上にある最新バージョンと日付を自動取得
@@ -43,7 +46,6 @@ const parseEventDateTime = (val, isEnd = false) => {
   const str = val.toString().trim();
   if (!str) return null;
 
-  // ISO形式（GASからのDate返却値）
   if (str.includes('T') || /^\d{4}-\d{2}-\d{2}$/.test(str)) {
     const d = new Date(str);
     if (!isNaN(d.getTime())) {
@@ -55,7 +57,6 @@ const parseEventDateTime = (val, isEnd = false) => {
     }
   }
 
-  // "2026/11/28 11:59" や "11/28 11:59" 形式
   const m = str.match(
     /^(?:(\d{4})[/-])?(\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}):(\d{2}))?/
   );
@@ -97,6 +98,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('ホーム');
   // 左側のスライドメニュー（ハンバーガーメニュー）の開閉状態
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  // ホーム画面から開くイベント詳細モーダル用
+  const [selectedHomeEvent, setSelectedHomeEvent] = useState(null);
+  const [isSavingHomeManualDone, setIsSavingHomeManualDone] = useState(false);
 
   const API_URL =
     'https://script.google.com/macros/s/AKfycbwib0t7ry7W0YFitVtnwLp0FFI1hhMBMFNfpaWz_LqGRau5nB3PdnP2GGxIytCmRnvziA/exec';
@@ -132,6 +136,66 @@ export default function App() {
       });
   };
 
+  // イベントの手動完了を切り替え（画面は即時反映＋裏でGASへ同期）
+  const handleToggleManualDone = async (eventKey, nextDone, expiresAtMs) => {
+    let prevKeys = [];
+
+    setSheetData((prev) => {
+      if (!prev) return prev;
+      prevKeys = Array.isArray(prev._manualDoneEvents)
+        ? prev._manualDoneEvents
+        : [];
+      const nextSet = new Set(prevKeys);
+      if (nextDone) nextSet.add(eventKey);
+      else nextSet.delete(eventKey);
+
+      const updated = {
+        ...prev,
+        _manualDoneEvents: Array.from(nextSet),
+      };
+      try {
+        localStorage.setItem('monstData', JSON.stringify(updated));
+      } catch (e) {}
+      return updated;
+    });
+
+    try {
+      const qs = new URLSearchParams({
+        action: 'toggleManualDone',
+        eventKey,
+        done: nextDone ? 'true' : 'false',
+        expiresAt: expiresAtMs ? String(expiresAtMs) : '',
+      });
+      const res = await fetch(`${API_URL}?${qs.toString()}`);
+      const json = await res.json();
+
+      if (json && json.status === 'success' && Array.isArray(json.manualDoneEvents)) {
+        setSheetData((prev) => {
+          if (!prev) return prev;
+          const synced = {
+            ...prev,
+            _manualDoneEvents: json.manualDoneEvents,
+          };
+          try {
+            localStorage.setItem('monstData', JSON.stringify(synced));
+          } catch (e) {}
+          return synced;
+        });
+      }
+    } catch (err) {
+      console.error('手動完了の保存エラー:', err);
+      setSheetData((prev) => {
+        if (!prev) return prev;
+        const reverted = { ...prev, _manualDoneEvents: prevKeys };
+        try {
+          localStorage.setItem('monstData', JSON.stringify(reverted));
+        } catch (e) {}
+        return reverted;
+      });
+      alert('完了状態の保存に失敗しました。時間をおいて再度お試しください。');
+    }
+  };
+
   useEffect(() => {
     const savedData = localStorage.getItem('monstData');
     const savedTime = localStorage.getItem('monstLastSync');
@@ -145,10 +209,21 @@ export default function App() {
     fetchLatestData(false);
   }, []);
 
-  // ページ切り替え時にメニューを閉じて一番上へスクロール
+  // ESCキーでホームのイベント詳細モーダルを閉じる
+  useEffect(() => {
+    if (!selectedHomeEvent) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setSelectedHomeEvent(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedHomeEvent]);
+
+  // ページ切り替え時にメニューとモーダルを閉じて一番上へスクロール
   const handleSelectTab = (tabId) => {
     setActiveTab(tabId);
     setIsMenuOpen(false);
+    setSelectedHomeEvent(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -166,17 +241,73 @@ export default function App() {
     return str;
   };
 
+  // ホーム画面から開いているイベント詳細モーダルに最新の手動完了状態を反映
+  const activeHomeEvent = useMemo(() => {
+    if (!selectedHomeEvent) return null;
+    const manualDoneSet = new Set(
+      sheetData && Array.isArray(sheetData._manualDoneEvents)
+        ? sheetData._manualDoneEvents
+        : []
+    );
+    const isManualDone = manualDoneSet.has(selectedHomeEvent.doneKey);
+    const isDone = selectedHomeEvent.isTodoDone || isManualDone;
+
+    return {
+      ...selectedHomeEvent,
+      isManualDone,
+      todoState: isDone
+        ? 'done'
+        : selectedHomeEvent.linkedTodos && selectedHomeEvent.linkedTodos.length > 0
+        ? 'active'
+        : selectedHomeEvent.todoChecked
+        ? 'pending'
+        : 'none',
+      todoStatusLabel: selectedHomeEvent.isTodoDone
+        ? '完了'
+        : isManualDone
+        ? '完了済'
+        : selectedHomeEvent.linkedTodos && selectedHomeEvent.linkedTodos.length > 0
+        ? selectedHomeEvent.linkedTodos.some((t) => t.status === '対応中')
+          ? '対応中'
+          : 'ToDo'
+        : selectedHomeEvent.todoChecked
+        ? 'ToDo'
+        : '',
+    };
+  }, [selectedHomeEvent, sheetData]);
+
+  const handleToggleHomeEventDone = async () => {
+    if (!activeHomeEvent || isSavingHomeManualDone) return;
+    const nextDone = !activeHomeEvent.isManualDone;
+    setIsSavingHomeManualDone(true);
+    try {
+      await handleToggleManualDone(
+        activeHomeEvent.doneKey,
+        nextDone,
+        activeHomeEvent.end ? activeHomeEvent.end.getTime() : null
+      );
+    } finally {
+      setIsSavingHomeManualDone(false);
+    }
+  };
+
   // ホーム画面用のサマリー＆統合タイムライン（ToDo＋イベント）抽出
   const dashboardStats = useMemo(() => {
     if (!sheetData) return null;
 
-    // 1. ToDoデータの集計（イベント連携完了判定用のMapも同時生成）
+    const manualDoneSet = new Set(
+      Array.isArray(sheetData._manualDoneEvents)
+        ? sheetData._manualDoneEvents
+        : []
+    );
+
+    // 1. ToDoデータの集計（イベント連携詳細表示用のMapも同時生成）
     const todoRaw = sheetData['ToDo'] || [];
     let remainingCount = 0;
     let urgentCount = 0;
     let completedCount = 0;
     const activeTasks = [];
-    const todoStatusByNo = new Map();
+    const todoByNo = new Map();
 
     for (let i = 2; i < todoRaw.length; i++) {
       const row = todoRaw[i];
@@ -187,8 +318,19 @@ export default function App() {
       const noStr =
         row[0] !== null && row[0] !== undefined ? row[0].toString().trim() : '';
       const status = row[9] ? row[9].toString().trim() : '未着手';
+      const doneDate = row[3];
+      const isDone =
+        status === '完了' ||
+        (doneDate !== '' && doneDate !== null && doneDate !== undefined);
+
       if (noStr) {
-        todoStatusByNo.set(noStr, status);
+        todoByNo.set(noStr, {
+          id: `todo-${i}`,
+          no: noStr,
+          title: taskName,
+          status,
+          isDone,
+        });
       }
 
       const rawDays = row[4];
@@ -228,13 +370,12 @@ export default function App() {
           isWithin7Days,
           datePrefix: '期限',
           dateLabel: dueDate,
-          // 同日の場合は時間指定イベント（11:59など）の後ろに並べる
           sortTimeInDay: 24 * 60,
         });
       }
     }
 
-    // 2. イベント予定シートの集計（開催中＆未完了のイベントを抽出）
+    // 2. イベント予定シートの集計（開催中＆未完了・手動完了以外のイベントを抽出）
     const eventRaw = sheetData['イベント予定'] || [];
     const activeEvents = [];
     let endingSoonEventCount = 0;
@@ -253,6 +394,10 @@ export default function App() {
       const colCategory = findCol(['カテゴリ', '種別'], 0);
       const colStart = findCol(['開始'], 2);
       const colEnd = findCol(['終了'], 3);
+      const colUrl = findCol(['情報元URL', 'URL'], 4);
+      const colGroupName = findCol(['親グループ'], 6);
+      const colAttrColor = findCol(['属性カラー'], 7);
+      const colTodoCheck = findCol(['ToDo化'], -1);
       const colTodoNo = findCol(['連携ToDo', 'ToDo No', 'ToDo連携'], -1);
 
       const now = new Date();
@@ -277,7 +422,17 @@ export default function App() {
         const isStarted = !startDate || startDate.getTime() <= now.getTime();
         if (!isStarted) continue;
 
-        // 連携ToDoがある場合は完了状況を確認（紐づくToDoがすべて「完了」なら除外）
+        // 手動で「完了扱い」にしたイベントは除外
+        const doneKey = buildEventDoneKey(false, title, startDate, endParsed.date);
+        if (manualDoneSet.has(doneKey)) continue;
+
+        // 連携ToDoの取得と完了チェック
+        const rawCheck = colTodoCheck !== -1 ? row[colTodoCheck] : false;
+        const todoChecked =
+          rawCheck === true ||
+          String(rawCheck || '').trim().toUpperCase() === 'TRUE';
+
+        let linkedTodos = [];
         let isLinkedTodo = false;
         let isAllLinkedDone = false;
         if (colTodoNo !== -1 && row[colTodoNo] !== null && row[colTodoNo] !== undefined) {
@@ -289,12 +444,12 @@ export default function App() {
               .filter(Boolean);
             if (linkedNos.length > 0) {
               isLinkedTodo = true;
-              const matchedStatuses = linkedNos
-                .map((n) => todoStatusByNo.get(n))
-                .filter((st) => st !== undefined);
+              linkedTodos = linkedNos
+                .map((n) => todoByNo.get(n))
+                .filter(Boolean);
               if (
-                matchedStatuses.length > 0 &&
-                matchedStatuses.every((st) => st === '完了')
+                linkedTodos.length > 0 &&
+                linkedTodos.every((t) => t.isDone)
               ) {
                 isAllLinkedDone = true;
               }
@@ -303,7 +458,6 @@ export default function App() {
         }
         if (isAllLinkedDone) continue;
 
-        // 終了日（日付ベース）と今日の差分日数を計算
         const endDayOnly = new Date(
           endParsed.date.getFullYear(),
           endParsed.date.getMonth(),
@@ -321,6 +475,16 @@ export default function App() {
         const category =
           colCategory !== -1 && row[colCategory]
             ? row[colCategory].toString().trim()
+            : 'その他';
+        const url =
+          colUrl !== -1 && row[colUrl] ? row[colUrl].toString().trim() : '';
+        const groupName =
+          colGroupName !== -1 && row[colGroupName]
+            ? row[colGroupName].toString().trim()
+            : '';
+        const attrColor =
+          colAttrColor !== -1 && row[colAttrColor]
+            ? row[colAttrColor].toString().trim()
             : '';
 
         activeEvents.push({
@@ -335,6 +499,24 @@ export default function App() {
           datePrefix: '終了',
           dateLabel: formatEventEndLabel(endParsed.date, endParsed.hasTime),
           sortTimeInDay: endParsed.date.getHours() * 60 + endParsed.date.getMinutes(),
+          // EventDetailModal 用の詳細データ
+          eventDetail: {
+            id: `home-ev-${i}`,
+            doneKey,
+            category,
+            title,
+            start: startDate,
+            end: endParsed.date,
+            url,
+            groupName,
+            attrColor,
+            sourceLabel: '公式発表',
+            isPeriodic: false,
+            todoChecked,
+            linkedTodos,
+            isTodoDone: false,
+            isManualDone: false,
+          },
         });
       }
     }
@@ -353,7 +535,6 @@ export default function App() {
       return a.no - b.no;
     });
 
-    // ルール：7日以内はすべて表示／10件未満なら期限の短い順に最大10件表示
     const within7Items = combinedAll.filter((item) => item.isWithin7Days);
     const upcomingFeed =
       within7Items.length >= 10 ? within7Items : combinedAll.slice(0, 10);
@@ -455,7 +636,7 @@ export default function App() {
 
     return (
       <div className="home-wrapper">
-        {/* 1. メインタイトル＆バージョン＆バージョン更新日（全幅） */}
+        {/* 1. メインタイトル＆バージョン＆バージョン更新日 */}
         <div className="home-hero">
           <h2 className="home-title">モンスト管理ボード</h2>
           <div className="home-meta-row">
@@ -473,7 +654,7 @@ export default function App() {
           </div>
         </div>
 
-        {/* 2. クイックステータスサマリー4枚（全幅） */}
+        {/* 2. クイックステータスサマリー4枚 */}
         {dashboardStats && (
           <div className="home-stats-grid">
             <div className="home-stat-box" onClick={() => handleSelectTab('ToDo')}>
@@ -509,11 +690,10 @@ export default function App() {
           </div>
         )}
 
-        {/* 3. コックピット2カラムエリア（PC: 左右2列 / スマホ: 縦1列） */}
+        {/* 3. コックピット2カラムエリア */}
         <div className="home-cockpit-grid">
-          {/* 左カラム：今日やること ＋ シート・ページ一覧 */}
+          {/* 左カラム：今日やること ＋ ページ一覧 */}
           <div className="home-col-left">
-            {/* 今日やること（日別記録シート連携） */}
             <div className="home-section">
               <div className="home-section-header">
                 <div className="home-today-title-group">
@@ -562,7 +742,6 @@ export default function App() {
               </div>
             </div>
 
-            {/* 各ページ（シート）への遷移メニュー */}
             <div className="home-section">
               <h3 className="home-section-title">📂 ページ一覧</h3>
               <div className="home-nav-list">
@@ -658,9 +837,13 @@ export default function App() {
                       <div
                         key={item.id}
                         className={`home-urgent-card ${cardBorderClass}`}
-                        onClick={() =>
-                          handleSelectTab(isEvent ? 'イベント予定' : 'ToDo')
-                        }
+                        onClick={() => {
+                          if (isEvent && item.eventDetail) {
+                            setSelectedHomeEvent(item.eventDetail);
+                          } else {
+                            handleSelectTab('ToDo');
+                          }
+                        }}
                       >
                         <div className="home-urgent-main">
                           <span className="home-urgent-title">{item.title}</span>
@@ -716,6 +899,14 @@ export default function App() {
             )}
           </div>
         </div>
+
+        {/* ホーム画面用 イベント詳細モーダル */}
+        <EventDetailModal
+          event={activeHomeEvent}
+          onClose={() => setSelectedHomeEvent(null)}
+          onToggleManualDone={handleToggleHomeEventDone}
+          isSaving={isSavingHomeManualDone}
+        />
       </div>
     );
   };
@@ -727,7 +918,13 @@ export default function App() {
       case 'ToDo':
         return <TodoTab data={sheetData['ToDo']} />;
       case 'キャラ':
-        return <CharacterTab data={sheetData['キャラ']} />;
+        return (
+          <CharacterTab
+            data={sheetData['キャラ']}
+            wakuData={sheetData['実']}
+            formationData={sheetData['編成']}
+          />
+        );
       case '実':
         return <WakuwakuTab wakuData={sheetData['実']} />;
       case '編成':
@@ -737,7 +934,12 @@ export default function App() {
       case '日別記録':
         return <DailyLogTab data={sheetData['日別記録']} />;
       case 'イベント予定':
-        return <ScheduleTab allData={sheetData} />;
+        return (
+          <ScheduleTab
+            allData={sheetData}
+            onToggleManualDone={handleToggleManualDone}
+          />
+        );
       case '変更履歴':
         return <ChangelogTab />;
       default:
@@ -752,7 +954,7 @@ export default function App() {
 
   return (
     <div className="app-container">
-      {/* 上部固定ヘッダー（左：☰ボタン＋タイトル、右：同期ボタン） */}
+      {/* 上部固定ヘッダー */}
       <header className="app-header sticky-header">
         <div className="header-top">
           <div className="header-left">
@@ -840,7 +1042,6 @@ export default function App() {
               ))}
             </div>
 
-            {/* 左メニューの一番下に「変更履歴」ボタンを配置 */}
             <div className="drawer-footer">
               <button
                 className={`drawer-changelog-btn ${

@@ -1,51 +1,46 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import {
+  matchesMultiSearch,
+  hasEffectiveSearchQuery,
+} from '../utils/searchHelper';
 
-export default function FormationTab({ data }) {
-  const [selectedCategory, setSelectedCategory] = useState('すべて');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [hideEmptyQuests, setHideEmptyQuests] = useState(true);
-  const [showHiddenQuests, setShowHiddenQuests] = useState(false); // チェックを外した編成も一時的に見るスイッチ
+const VALID_ATTRS = ['火', '水', '木', '光', '闇'];
 
-  if (!data || data.length <= 1) {
-    return (
-      <div className="generic-table-wrapper">編成データがありません。</div>
-    );
-  }
-
-  const VALID_ATTRS = ['火', '水', '木', '光', '闇'];
-
-  const formatDate = (val) => {
-    if (!val) return '';
-    const str = val.toString().trim();
-    if (str.includes('T')) {
-      const d = new Date(str);
-      if (!isNaN(d.getTime())) {
-        return `${d.getFullYear()}/${(d.getMonth() + 1)
-          .toString()
-          .padStart(2, '0')}/${d.getDate().toString().padStart(2, '0')}`;
-      }
+const formatFormationDate = (val) => {
+  if (!val) return '';
+  const str = val.toString().trim();
+  if (str.includes('T')) {
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      return `${d.getFullYear()}/${(d.getMonth() + 1)
+        .toString()
+        .padStart(2, '0')}/${d.getDate().toString().padStart(2, '0')}`;
     }
-    return str;
-  };
+  }
+  return str;
+};
 
-  const detectFallbackAttr = (questName, slots) => {
-    const allCrests = slots.map((s) => s.crest).join(' ');
-    if (allCrests.includes('対火') || questName.includes('火獄')) return '火';
-    if (allCrests.includes('対水') || questName.includes('水獄')) return '水';
-    if (allCrests.includes('対木') || questName.includes('木獄')) return '木';
-    if (allCrests.includes('対光') || questName.includes('光獄')) return '光';
-    if (allCrests.includes('対闇') || questName.includes('闇獄')) return '闇';
-    return 'default';
-  };
+const isCheckedCell = (val) => {
+  return (
+    val === true ||
+    val === 1 ||
+    (val && val.toString().trim().toUpperCase() === 'TRUE')
+  );
+};
 
-  // チェックボックスがONかどうかを判定する関数
-  const isChecked = (val) => {
-    return (
-      val === true ||
-      val === 1 ||
-      (val && val.toString().trim().toUpperCase() === 'TRUE')
-    );
-  };
+export const detectFallbackAttr = (questName, slots) => {
+  const allCrests = slots.map((s) => s.crest).join(' ');
+  if (allCrests.includes('対火') || questName.includes('火獄')) return '火';
+  if (allCrests.includes('対水') || questName.includes('水獄')) return '水';
+  if (allCrests.includes('対木') || questName.includes('木獄')) return '木';
+  if (allCrests.includes('対光') || questName.includes('光獄')) return '光';
+  if (allCrests.includes('対闇') || questName.includes('闇獄')) return '闇';
+  return 'default';
+};
+
+// 編成シートをクエスト配列へ変換する共通パーサー（CharacterTabの詳細モーダルからも利用）
+export function parseFormationQuests(data) {
+  if (!data || data.length <= 1) return [];
 
   const quests = [];
   let currentCategory = '';
@@ -55,7 +50,6 @@ export default function FormationTab({ data }) {
     const row = data[i];
     if (!row) continue;
 
-    // 🌟 A列に「表示」が追加されたため、列番号を1つずつ右へシフト
     const displayCell = row[0]; // A列: 表示
     const rawCat = row[1] ? row[1].toString().trim() : ''; // B列: カテゴリ
     const rawQuestCell = row[2] ? row[2].toString().trim() : ''; // C列: クエスト名・属性
@@ -66,10 +60,9 @@ export default function FormationTab({ data }) {
     const fruits = row[6] ? row[6].toString().trim() : ''; // G列: 実
     const crest = row[7] ? row[7].toString().trim() : ''; // H列: 紋章
     const guardian = row[8] ? row[8].toString().trim() : ''; // I列: 守護獣
-    const updatedAt = formatDate(row[9]); // J列: 更新日
+    const updatedAt = formatFormationDate(row[9]); // J列: 更新日
     const note = row[10] ? row[10].toString().trim() : ''; // K列: 備考
 
-    // B列〜K列がすべて空欄ならスキップ（A列のチェックボックスだけ残っている空白行も無視する）
     if (
       !rawCat &&
       !rawQuestCell &&
@@ -104,7 +97,6 @@ export default function FormationTab({ data }) {
       }
     }
 
-    // 1stの行、または新しいクエスト名が出現したら新規カードを作成
     if (slotLabel === '1st' || questNamePart !== '') {
       const questName =
         questNamePart ||
@@ -114,7 +106,7 @@ export default function FormationTab({ data }) {
         category: currentCategory || '未分類',
         questName: questName,
         attr: detectedAttr,
-        isVisible: isChecked(displayCell), // 🌟 1st行のA列のチェック状態をクエスト全体の表示設定にする
+        isVisible: isCheckedCell(displayCell),
         guardian: guardian,
         updatedAt: updatedAt,
         notes: [],
@@ -123,7 +115,6 @@ export default function FormationTab({ data }) {
       quests.push(currentQuestObj);
     }
 
-    // 1クエストにつき最大4枠（1st〜4th）まで追加
     if (currentQuestObj && currentQuestObj.slots.length < 4) {
       if (detectedAttr) currentQuestObj.attr = detectedAttr;
       if (!currentQuestObj.guardian && guardian)
@@ -142,7 +133,23 @@ export default function FormationTab({ data }) {
     }
   }
 
-  // 表示対象のクエストからカテゴリ一覧を抽出
+  return quests;
+}
+
+export default function FormationTab({ data }) {
+  const [selectedCategory, setSelectedCategory] = useState('すべて');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [hideEmptyQuests, setHideEmptyQuests] = useState(true);
+  const [showHiddenQuests, setShowHiddenQuests] = useState(false);
+
+  const quests = useMemo(() => parseFormationQuests(data), [data]);
+
+  if (!data || data.length <= 1) {
+    return (
+      <div className="generic-table-wrapper">編成データがありません。</div>
+    );
+  }
+
   const activeQuestsForCat = quests.filter(
     (q) => q.isVisible || showHiddenQuests
   );
@@ -151,8 +158,9 @@ export default function FormationTab({ data }) {
     ...Array.from(new Set(activeQuestsForCat.map((q) => q.category))),
   ];
 
+  const hasSearch = hasEffectiveSearchQuery(searchTerm);
+
   const filteredQuests = quests.filter((q) => {
-    // 🌟 A列（1st行）のチェックが外れているクエストは非表示にする
     if (!q.isVisible && !showHiddenQuests) return false;
 
     const hasAnyChar = q.slots.some((s) => s.charName !== '');
@@ -161,14 +169,15 @@ export default function FormationTab({ data }) {
     if (selectedCategory !== 'すべて' && q.category !== selectedCategory)
       return false;
 
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
-      const matchQuest = q.questName.toLowerCase().includes(term);
-      const matchCat = q.category.toLowerCase().includes(term);
-      const matchChar = q.slots.some((s) =>
-        s.charName.toLowerCase().includes(term)
-      );
-      if (!matchQuest && !matchCat && !matchChar) return false;
+    if (hasSearch) {
+      const haystack = [
+        q.questName,
+        q.category,
+        q.guardian,
+        ...q.slots.map((s) => `${s.charName} ${s.fruits} ${s.crest}`),
+        ...q.notes,
+      ].join(' ');
+      if (!matchesMultiSearch(haystack, searchTerm)) return false;
     }
 
     return true;
@@ -184,7 +193,7 @@ export default function FormationTab({ data }) {
           type="text"
           className="search-input"
           style={{ marginBottom: '12px' }}
-          placeholder="クエスト名・キャラ名で検索..."
+          placeholder="クエスト名・キャラ名で検索（,区切りで複数）..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
         />

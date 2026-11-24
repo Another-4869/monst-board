@@ -3384,3 +3384,412 @@
     color: #fdba74;
     border: 1px solid rgba(251, 146, 60, 0.38);
   }
+
+  /* =========================================================
+   イベント詳細モーダル：手動完了ボタン＆z-index調整
+   ========================================================= */
+.sch-modal-overlay {
+  z-index: 2100;
+}
+
+.sch-modal-footer-split {
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sch-modal-footer-left {
+  display: flex;
+  align-items: center;
+}
+
+.sch-manual-done-btn {
+  background: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.sch-manual-done-btn:hover:not(:disabled) {
+  background: rgba(34, 197, 94, 0.28);
+  border-color: #4ade80;
+}
+
+.sch-manual-done-btn.is-undo {
+  background: rgba(148, 163, 184, 0.16);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.sch-manual-done-btn.is-undo:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.28);
+}
+
+.sch-manual-done-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.sch-modal-done-note {
+  font-size: 0.78rem;
+  color: #86efac;
+}
+
+/* =========================================================
+   キャラタブ：キャラ名タップ＆詳細モーダル（厳選・編成・性能検索）
+   ========================================================= */
+.char-result-count {
+  font-size: 0.82rem;
+  color: #999;
+  margin-left: 6px;
+}
+
+.char-result-count strong {
+  color: #4fc3f7;
+  font-family: monospace;
+}
+
+.char-tap-hint {
+  margin-left: 6px;
+  font-size: 0.75rem;
+  color: #777;
+}
+
+.char-name-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  border-radius: 6px;
+  font-size: 1.2rem;
+  font-weight: bold;
+  color: #fff;
+  cursor: pointer;
+  text-align: left;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.char-name-btn:hover {
+  color: #4fc3f7;
+  background-color: rgba(79, 195, 247, 0.1);
+}
+
+.char-name-chevron {
+  font-size: 1.1rem;
+  color: #666;
+  transition: transform 0.15s, color 0.15s;
+}
+
+.char-name-btn:hover .char-name-chevron {
+  color: #4fc3f7;
+  transform: translateX(2px);
+}
+
+/* キャラ詳細モーダル本体 */
+.char-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 2100;
+  animation: fadeIn 0.15s ease-out;
+}
+
+.char-modal {
+  width: 100%;
+  max-width: 560px;
+  max-height: 86dvh;
+  background: #161b24;
+  border: 1px solid #334155;
+  border-radius: 14px;
+  padding: 18px 20px;
+  color: #f1f5f9;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.char-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.char-modal-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.char-modal-title {
+  margin: 0;
+  font-size: 1.2rem;
+  color: #fff;
+}
+
+.char-modal-meta-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #263042;
+}
+
+.char-modal-meta-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.char-meta-pill {
+  font-size: 0.76rem;
+  color: #cbd5e1;
+  background: #232b38;
+  border: 1px solid #334155;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.char-meta-pill.is-owned {
+  color: #7dd3fc;
+  border-color: rgba(79, 195, 247, 0.4);
+  background: rgba(79, 195, 247, 0.12);
+  font-weight: bold;
+}
+
+.char-perf-search-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 14px;
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  border-radius: 8px;
+  color: #93c5fd;
+  font-size: 0.86rem;
+  font-weight: bold;
+  text-decoration: none;
+  transition: background 0.15s, color 0.15s;
+}
+
+.char-perf-search-btn:hover {
+  background: rgba(59, 130, 246, 0.3);
+  color: #eff6ff;
+}
+
+.char-modal-body {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-right: 2px;
+}
+
+.char-modal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.char-modal-section-title {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #cbd5e1;
+}
+
+.char-modal-empty {
+  font-size: 0.84rem;
+  color: #888;
+  background: #10141c;
+  border: 1px dashed #2d3748;
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+}
+
+.char-fruits-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.char-fruit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: #10141c;
+  border: 1px solid #263042;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.char-fruit-acc-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #4fc3f7;
+  color: #000;
+  font-family: monospace;
+  font-size: 0.78rem;
+  font-weight: bold;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.char-fruit-text {
+  font-size: 0.84rem;
+  color: #e5e7eb;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding-top: 3px;
+}
+
+.char-fruit-text.is-empty {
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+.char-fruit-text.is-sokuhitsu {
+  color: #ff6b6b;
+  font-weight: bold;
+}
+
+.char-used-quests-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.char-used-quest-card {
+  background: #10141c;
+  border: 1px solid #263042;
+  border-left: 4px solid #4fc3f7;
+  border-radius: 8px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.char-used-quest-card.quest-attr-火 { border-left-color: #e53935; }
+.char-used-quest-card.quest-attr-水 { border-left-color: #1e88e5; }
+.char-used-quest-card.quest-attr-木 { border-left-color: #43a047; }
+.char-used-quest-card.quest-attr-光 { border-left-color: #fbc02d; }
+.char-used-quest-card.quest-attr-闇 { border-left-color: #8e24aa; }
+.char-used-quest-card.is-hidden-quest { opacity: 0.65; }
+
+.char-used-quest-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.char-used-quest-name {
+  font-size: 0.9rem;
+  font-weight: bold;
+  color: #f8fafc;
+}
+
+.char-hidden-tag {
+  font-size: 0.74rem;
+  color: #94a3b8;
+  font-weight: normal;
+}
+
+.char-used-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.char-used-slot-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.char-used-slot-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.char-used-slot-none {
+  font-size: 0.76rem;
+  color: #64748b;
+}
+
+@media screen and (max-width: 640px) {
+  .char-name-btn {
+    font-size: 1rem;
+  }
+  .char-fruits-list {
+    grid-template-columns: 1fr;
+  }
+  .char-tap-hint {
+    display: none;
+  }
+}
+
+/* =========================================================
+   キャラカード全体タップ用スタイル
+   ========================================================= */
+   .char-card.char-card-clickable {
+    cursor: pointer;
+    transition: border-color 0.15s, background-color 0.15s, transform 0.12s;
+  }
+  
+  .char-card.char-card-clickable:hover {
+    background-color: #242424;
+    border-color: rgba(79, 195, 247, 0.55);
+  }
+  
+  .char-card.char-card-clickable:hover .char-name-inline {
+    color: #4fc3f7;
+  }
+  
+  .char-card.char-card-clickable:hover .char-name-chevron {
+    color: #4fc3f7;
+    transform: translateX(3px);
+  }
+  
+  .char-card.char-card-clickable .read-only-badge {
+    cursor: pointer;
+  }
+  
+  .char-name-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: color 0.15s;
+  }
+
+  /* 期間終了イベント行のトーンダウン表示 */
+.sch-gantt-row.is-ended-row .sch-row-title,
+.sch-gantt-row.is-ended-row .sch-event-bar {
+  opacity: 0.55;
+}

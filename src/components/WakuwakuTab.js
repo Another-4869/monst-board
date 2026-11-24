@@ -1,4 +1,8 @@
 import React, { useState } from 'react';
+import {
+  matchesMultiSearch,
+  hasEffectiveSearchQuery,
+} from '../utils/searchHelper';
 
 export default function WakuwakuTab({ wakuData }) {
   const [wakuSearchTerm, setWakuSearchTerm] = useState('');
@@ -15,13 +19,18 @@ export default function WakuwakuTab({ wakuData }) {
     accountColumns.push({ index: i, name: headers[i] });
   }
 
+  const hasSearch = hasEffectiveSearchQuery(wakuSearchTerm);
+
   // 1. 先に「表示されるキャラ（行）」を絞り込む
   const filteredRows = wakuData.filter((row, rIdx) => {
     if (rIdx === 0 || row[0] === 9999 || (!row[0] && !row[1] && !row[2]))
       return false;
 
+    const charNo = row[0] !== null && row[0] !== undefined ? row[0].toString() : '';
     const charName = row[2] ? row[2].toString() : '';
-    if (wakuSearchTerm && !charName.includes(wakuSearchTerm)) return false;
+    if (hasSearch && !matchesMultiSearch(`${charNo} ${charName}`, wakuSearchTerm)) {
+      return false;
+    }
 
     // 手動アカウント選択の判定（選んだアカウントすべてが持っているキャラだけ残す）
     if (filterAccounts.length > 0) {
@@ -36,14 +45,13 @@ export default function WakuwakuTab({ wakuData }) {
       if (!hasAll) return false;
     }
 
-    // 🌟追加：スイッチがONのとき、表示対象のアカウントすべてが未厳選（空白）のキャラ行を消す！
+    // スイッチがONのとき、表示対象のアカウントすべてが未厳選（空白）のキャラ行を消す
     if (hideEmptyFruits) {
       const targetCols =
         filterAccounts.length > 0
           ? filterAccounts
           : accountColumns.map((acc) => acc.index);
 
-      // 対象アカウントのうち、1つでも実が書かれているかチェック
       const hasAnyFruitInRow = targetCols.some((cIdx) => {
         const statusIndex = cIdx + 16;
         const isOwned =
@@ -60,7 +68,6 @@ export default function WakuwakuTab({ wakuData }) {
         );
       });
 
-      // どのアカウントも実を付けていなければ（ツクモの状態）、この行を非表示にする
       if (!hasAnyFruitInRow) return false;
     }
 
@@ -79,7 +86,7 @@ export default function WakuwakuTab({ wakuData }) {
     let keepColumn = false;
 
     if (!hideEmptyFruits) {
-      if (!wakuSearchTerm) {
+      if (!hasSearch) {
         keepColumn = true;
       } else {
         keepColumn = filteredRows.some((row) => {
@@ -92,7 +99,6 @@ export default function WakuwakuTab({ wakuData }) {
         });
       }
     } else {
-      // スイッチがONの場合：表示されているキャラのうち、1体でも実を付けているアカウント列だけ残す
       keepColumn = filteredRows.some((row) => {
         const statusIndex = i + 16;
         const isOwned =
@@ -125,7 +131,7 @@ export default function WakuwakuTab({ wakuData }) {
           type="text"
           className="search-input"
           style={{ marginBottom: '12px' }}
-          placeholder="キャラ名で検索..."
+          placeholder="キャラ名・No.で検索（,区切りで複数 例: 大典太光世,三日月宗近）..."
           value={wakuSearchTerm}
           onChange={(e) => setWakuSearchTerm(e.target.value)}
         />

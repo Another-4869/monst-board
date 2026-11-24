@@ -1,4 +1,8 @@
 import React, { useState, useMemo, useRef } from 'react';
+import {
+  matchesMultiSearch,
+  hasEffectiveSearchQuery,
+} from '../utils/searchHelper';
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -96,7 +100,6 @@ export default function DailyLogTab({ data }) {
   const [selectedGroup, setSelectedGroup] = useState('ALL'); // 'ALL' or 0..4
   const [onlyMonstDay, setOnlyMonstDay] = useState(false);
   const [hideEmptyDays, setHideEmptyDays] = useState(false);
-  // 過去・未来方向に何週間分まで表示するか（初期値: 前後2週間）
   const [pastWeeks, setPastWeeks] = useState(2);
   const [futureWeeks, setFutureWeeks] = useState(2);
 
@@ -172,10 +175,9 @@ export default function DailyLogTab({ data }) {
     };
   }, [data, todayInfo]);
 
-  // 検索・モンストの日・グループ・空欄除外・期間（前後2週間〜）による絞り込み
+  // 検索・モンストの日・グループ・空欄除外・期間による絞り込み
   const { filteredRows, isSearching, hasOlderRows, hasNewerRows } = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const searching = q !== '';
+    const searching = hasEffectiveSearchQuery(searchQuery);
 
     const minDate = new Date(todayInfo.dateObj);
     minDate.setDate(minDate.getDate() - pastWeeks * 7);
@@ -187,17 +189,14 @@ export default function DailyLogTab({ data }) {
     let newerExists = false;
 
     const list = allRows.filter((item) => {
-      // 1. モンストの日のみ表示スイッチ
       if (onlyMonstDay && !item.isMonstDay) {
         return false;
       }
 
-      // 2. 空欄日非表示スイッチ（今日だけは残す）
       if (hideEmptyDays && !item.hasAnyContent && !item.isToday) {
         return false;
       }
 
-      // 3. グループ絞り込み時：そのグループに何か記載がある日だけ抽出
       if (selectedGroup !== 'ALL') {
         const targetEntry = item.entries[selectedGroup];
         if (!targetEntry || !targetEntry.text) {
@@ -205,24 +204,20 @@ export default function DailyLogTab({ data }) {
         }
       }
 
-      // 4. 検索ワードがある場合：全期間から検索
+      // 検索ワードがある場合：全期間から（,区切りでOR / スペース区切りでAND検索）
       if (searching) {
-        const dateMatch =
-          item.dateInfo.label.toLowerCase().includes(q) ||
-          item.dateInfo.fullLabel.toLowerCase().includes(q);
-        const textMatch = item.entries.some((e) => {
-          if (selectedGroup !== 'ALL' && e.index !== selectedGroup) return false;
-          return e.text.toLowerCase().includes(q);
-        });
-        return dateMatch || textMatch;
+        const targetTexts = item.entries
+          .filter((e) => selectedGroup === 'ALL' || e.index === selectedGroup)
+          .map((e) => e.text)
+          .join(' ');
+        const haystack = `${item.dateInfo.label} ${item.dateInfo.fullLabel} ${targetTexts}`;
+        return matchesMultiSearch(haystack, searchQuery);
       }
 
-      // 5. 「モンストの日のみ表示」ON時は全期間のモンストの日を表示
       if (onlyMonstDay) {
         return true;
       }
 
-      // 6. 通常時：今日を基準に前後2週間（＋「もっと見る」で拡張した範囲）のみ表示
       if (item.dateInfo.dateObj < minDate) {
         olderExists = true;
         return false;
@@ -273,7 +268,7 @@ export default function DailyLogTab({ data }) {
 
   return (
     <div className="daily-wrapper">
-      {/* 1. 今日の記録ピックアップ（最上部カード） */}
+      {/* 1. 今日の記録ピックアップ */}
       <div className="daily-today-hero">
         <div className="daily-today-header">
           <div className="daily-today-title-area">
@@ -320,7 +315,7 @@ export default function DailyLogTab({ data }) {
             type="text"
             className="search-input"
             style={{ marginBottom: 0 }}
-            placeholder="🔍 クエスト名・タスク・日付で全期間検索（例：星墓14、庭園、メンテ）"
+            placeholder="🔍 クエスト名・タスク・日付で全期間検索（,区切りで複数 例: 星墓14,庭園）"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
