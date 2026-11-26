@@ -7,11 +7,11 @@ import {
 
 // カテゴリ定義（表示順＆色）
 export const CATEGORIES = [
-  { key: 'クエスト', label: 'クエスト', colorClass: 'cat-quest' },
-  { key: 'コラボ', label: 'コラボ', colorClass: 'cat-collab' },
-  { key: 'ガチャ', label: 'ガチャ', colorClass: 'cat-gacha' },
-  { key: 'キャンペーン', label: 'キャンペーン', colorClass: 'cat-campaign' },
-  { key: 'その他', label: 'その他', colorClass: 'cat-other' },
+  { key: 'クエスト',        label: 'クエスト',        colorClass: 'cat-quest' },
+  { key: 'イベント/コラボ', label: 'イベント/コラボ', colorClass: 'cat-collab' },
+  { key: 'ガチャ',          label: 'ガチャ',          colorClass: 'cat-gacha' },
+  { key: 'キャンペーン',    label: 'キャンペーン',    colorClass: 'cat-campaign' },
+  { key: 'その他',          label: 'その他',          colorClass: 'cat-other' },
 ];
 
 // 属性カラー定義（書庫5色など）
@@ -332,7 +332,7 @@ export default function ScheduleTab({ allData, data, onToggleManualDone }) {
   const [anchorDate, setAnchorDate] = useState(() => startOfDay(new Date()));
   const [enabledCats, setEnabledCats] = useState({
     クエスト: true,
-    コラボ: true,
+    'イベント/コラボ': true,
     ガチャ: true,
     キャンペーン: true,
     その他: true,
@@ -1194,7 +1194,7 @@ export default function ScheduleTab({ allData, data, onToggleManualDone }) {
           {CATEGORIES.filter((c) => enabledCats[c.key]).map((cat) => {
             const rows = groupedByCategory[cat.key] || [];
             const flatEvents = rows.flatMap((r) => r.items);
-            if (cat.key === 'コラボ' && flatEvents.length === 0) return null;
+            if (cat.key === 'イベント/コラボ' && flatEvents.length === 0) return null;
 
             return (
               <div key={cat.key} className="sch-day-section">
@@ -1299,7 +1299,7 @@ export default function ScheduleTab({ allData, data, onToggleManualDone }) {
             {/* カテゴリ別ブロック */}
             {CATEGORIES.filter((c) => enabledCats[c.key]).map((cat) => {
               const rows = groupedByCategory[cat.key] || [];
-              if (cat.key === 'コラボ' && rows.length === 0) return null;
+              if (cat.key === 'イベント/コラボ' && rows.length === 0) return null;
 
               return (
                 <div key={cat.key} className="sch-gantt-category">
@@ -1400,7 +1400,7 @@ export default function ScheduleTab({ allData, data, onToggleManualDone }) {
 
       {/* フッター注記 */}
       <div className="schedule-footer-note">
-        <span>青＝クエスト / 黄＝コラボ / 橙＝ガチャ / 緑＝キャンペーン / 紫＝その他 / 灰＝完了済（書庫は属性5色）。</span>
+        <span>青＝クエスト / 黄＝イベント/コラボ / 橙＝ガチャ / 緑＝キャンペーン / 紫＝その他 / 灰＝完了済（書庫は属性5色）。</span>
         <span>日付クリックで「日表示」、バー・📋クリックで詳細・手動完了の切替ができます。</span>
       </div>
 
