@@ -6,7 +6,7 @@ import {
 } from './AdventTab';
 
 const VALID_ATTRS = ['火', '水', '木', '光', '闇'];
-const ZETSUKYU_DIFFS = ['滅絶', '黎絶', '轟絶', '爆絶'];
+const ZETSUKYU_DIFFS = ['滅絶', '黎絶', '轟絶', '爆絶', '爆絶EX', '超絶', '超絶・廻','超絶EX' ];
 
 // 難易度の表示優先順（シートに他の難易度があっても末尾に自動追加）
 const DIFF_ORDER = [
@@ -315,7 +315,7 @@ export default function AdventCollectionTab({
           <div className="collection-hero-card is-zetsukyu">
             <div className="collection-hero-top">
               <span className="collection-hero-label">
-                ⚔️ 絶級（滅絶〜爆絶）達成状況
+                ⚔️ 絶級（超絶〜滅絶）達成状況
               </span>
               <span className="collection-hero-rate is-zetsukyu">
                 {stats.zetsukyuRate.toFixed(1)}%
