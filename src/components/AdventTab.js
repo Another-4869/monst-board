@@ -1,0 +1,900 @@
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  parseFormationQuests,
+  detectFallbackAttr,
+} from './FormationTab';
+
+const DIFFICULTIES = ['すべて', '滅絶', '黎絶', '轟絶', '爆絶'];
+const ZETSUKYU_DIFFS = ['滅絶', '黎絶', '轟絶', '爆絶'];
+const VALID_ATTRS = ['火', '水', '木', '光', '闇'];
+const DIFF_SORT_ORDER = {
+  滅絶: 1,
+  黎絶: 2,
+  轟絶: 3,
+  爆絶: 4,
+};
+const DOW_LABELS = ['日', '月', '火', '水', '木', '金', '土'];
+
+// 絶級降臨の自動リンク対象から除外する編成カテゴリ
+const EXCLUDED_FORMATION_CATEGORIES = [
+  '星墓',
+  '天魔',
+  '禁忌',
+  '未開',
+  '覇者',
+  '神殿',
+  'ノマクエ',
+  '守護獣',
+  '試練',
+  '庭園',
+  '書庫',
+  'コラボ',
+];
+
+export const getDifficultyClass = (diff) => {
+  switch (diff) {
+    case '滅絶':
+      return 'diff-metsuzetsu';
+    case '黎絶':
+      return 'diff-reizetsu';
+    case '轟絶':
+      return 'diff-gouzetsu';
+    case '爆絶':
+      return 'diff-bakuzetsu';
+    default:
+      return 'diff-other';
+  }
+};
+
+// GameWith攻略記事用のGoogle検索URLを生成（ホーム画面・降臨タブ共通）
+export const buildGameWithQuestSearchUrl = (questName, difficulty = '') => {
+  const keywords = ['モンスト', questName, difficulty, '攻略', 'gamewith']
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join(' ');
+  return `https://www.google.com/search?q=${encodeURIComponent(keywords)}`;
+};
+
+// チェックボックス値の真偽判定
+const isCheckedValue = (val) => {
+  return (
+    val === true ||
+    val === 1 ||
+    String(val || '').trim().toUpperCase() === 'TRUE'
+  );
+};
+
+// シートの日時セル（ISO文字列 or yyyy/MM/dd HH:mm）をDateへ変換
+const parseAdventCellDate = (val) => {
+  if (val === null || val === undefined || val === '') return null;
+  if (val instanceof Date && !isNaN(val.getTime())) return val;
+
+  const str = String(val).trim();
+  if (!str) return null;
+
+  if (str.includes('T') || /^\d{4}-\d{2}-\d{2}/.test(str)) {
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) return d;
+  }
+
+  const m = str.match(
+    /^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/
+  );
+  if (m) {
+    const d = new Date(
+      Number(m[1]),
+      Number(m[2]) - 1,
+      Number(m[3]),
+      m[4] ? Number(m[4]) : 12,
+      m[5] ? Number(m[5]) : 0,
+      m[6] ? Number(m[6]) : 0
+    );
+    if (!isNaN(d.getTime())) return d;
+  }
+
+  return null;
+};
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+const formatDayRangeLabel = (startDate, endDate) => {
+  const sDow = DOW_LABELS[startDate.getDay()];
+  const eDow = DOW_LABELS[endDate.getDay()];
+  const sStr = `${startDate.getMonth() + 1}/${startDate.getDate()}(${sDow}) ${pad2(
+    startDate.getHours()
+  )}:${pad2(startDate.getMinutes())}`;
+  const eStr = `${endDate.getMonth() + 1}/${endDate.getDate()}(${eDow}) ${pad2(
+    endDate.getHours()
+  )}:${pad2(endDate.getMinutes())}`;
+  return `${sStr} 〜 ${eStr}`;
+};
+
+// 括弧・難易度ラベルを除去（スペース区切りは残す）
+const stripQuestDecoration = (str) => {
+  return String(str || '')
+    .normalize('NFKC')
+    .replace(/【[^】]*】/g, ' ')
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/（[^）]*）/g, ' ')
+    .replace(/(滅絶|黎絶|轟絶|爆絶)/g, ' ')
+    .trim();
+};
+
+// 照合用の正規化（中点・記号・空白のゆれを吸収）
+const normalizeQuestToken = (str) => {
+  return String(str || '')
+    .normalize('NFKC')
+    .replace(/[\s・･\-ー_]/g, '')
+    .toLowerCase()
+    .trim();
+};
+
+// 「降臨集め」シート（[No., 属性, 難易度, キャラ名, 運極]）を高速照合用インデックスに変換
+export function parseAdventCollectionSheet(rows) {
+  const byDiffAndName = new Map();
+  const byZetsukyuName = new Map();
+  const byAnyName = new Map();
+
+  if (!Array.isArray(rows) || rows.length <= 1) {
+    return { byDiffAndName, byZetsukyuName, byAnyName };
+  }
+
+  const upsert = (map, key, entry) => {
+    const prev = map.get(key);
+    if (!prev || (!prev.isUnkyoku && entry.isUnkyoku)) {
+      map.set(key, entry);
+    }
+  };
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
+
+    const no =
+      row[0] !== null && row[0] !== undefined ? String(row[0]).trim() : '';
+    const rawAttr = String(row[1] || '').trim();
+    const attr = VALID_ATTRS.includes(rawAttr) ? rawAttr : '';
+    const difficulty = String(row[2] || '').trim();
+    const name = String(row[3] || '').trim();
+    const isUnkyoku = isCheckedValue(row[4]);
+
+    if (!name) continue;
+
+    const nameKey = normalizeQuestToken(stripQuestDecoration(name));
+    if (!nameKey) continue;
+
+    const diffKey = normalizeQuestToken(difficulty);
+    const entry = { no, attr, difficulty, name, isUnkyoku };
+
+    if (diffKey) {
+      upsert(byDiffAndName, `${diffKey}__${nameKey}`, entry);
+    }
+    if (ZETSUKYU_DIFFS.includes(difficulty)) {
+      upsert(byZetsukyuName, nameKey, entry);
+    }
+    upsert(byAnyName, nameKey, entry);
+  }
+
+  return { byDiffAndName, byZetsukyuName, byAnyName };
+}
+
+// 降臨クエスト名・難易度から「降臨集め」シートの登録情報（運極状態・属性等）を引く
+export function findAdventCollectionInfo(bossName, difficulty, collectionIndex) {
+  if (!bossName || !collectionIndex) return null;
+  const nameKey = normalizeQuestToken(stripQuestDecoration(bossName));
+  if (!nameKey) return null;
+
+  const diffKey = normalizeQuestToken(difficulty);
+  if (diffKey) {
+    const exact = collectionIndex.byDiffAndName.get(`${diffKey}__${nameKey}`);
+    if (exact) return exact;
+  }
+
+  const zetsukyuHit = collectionIndex.byZetsukyuName.get(nameKey);
+  if (zetsukyuHit) return zetsukyuHit;
+
+  return collectionIndex.byAnyName.get(nameKey) || null;
+}
+
+// 「降臨履歴」シートの2次元配列を日別スケジュール配列に変換
+export function parseAdventHistorySheet(rows) {
+  if (!Array.isArray(rows) || rows.length <= 1) return [];
+
+  const dayMap = new Map();
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
+
+    const startDate = parseAdventCellDate(row[0]);
+    const rawEndDate = parseAdventCellDate(row[1]);
+    const difficulty = String(row[2] || '').trim();
+    const name = String(row[3] || '').trim();
+
+    if (!startDate || !difficulty || !name) continue;
+
+    const endDate =
+      rawEndDate || new Date(startDate.getTime() + 24 * 60 * 60 * 1000 - 1000);
+    const dateKey = `${startDate.getFullYear()}-${pad2(
+      startDate.getMonth() + 1
+    )}-${pad2(startDate.getDate())}`;
+
+    if (!dayMap.has(dateKey)) {
+      dayMap.set(dateKey, {
+        dateKey,
+        year: startDate.getFullYear(),
+        shortDate: `${startDate.getMonth() + 1}/${startDate.getDate()}(${
+          DOW_LABELS[startDate.getDay()]
+        })`,
+        label: formatDayRangeLabel(startDate, endDate),
+        startMs: startDate.getTime(),
+        endMs: endDate.getTime(),
+        quests: [],
+        seenQuestKeys: new Set(),
+      });
+    }
+
+    const dayObj = dayMap.get(dateKey);
+    const qKey = `${difficulty}__${name}`;
+    if (!dayObj.seenQuestKeys.has(qKey)) {
+      dayObj.seenQuestKeys.add(qKey);
+      dayObj.quests.push({ name, difficulty });
+    }
+  }
+
+  const days = Array.from(dayMap.values()).map((d) => {
+    const sortedQuests = d.quests.sort((a, b) => {
+      const oa = DIFF_SORT_ORDER[a.difficulty] || 99;
+      const ob = DIFF_SORT_ORDER[b.difficulty] || 99;
+      if (oa !== ob) return oa - ob;
+      return a.name.localeCompare(b.name, 'ja');
+    });
+    return {
+      dateKey: d.dateKey,
+      year: d.year,
+      shortDate: d.shortDate,
+      label: d.label,
+      startMs: d.startMs,
+      endMs: d.endMs,
+      quests: sortedQuests,
+    };
+  });
+
+  days.sort((a, b) => a.startMs - b.startMs);
+  return days;
+}
+
+// 降臨ボス名に一致する編成シートのパーティを抽出（星墓・天魔などの誤爆防止付き）
+export function findMatchingFormations(bossName, parsedFormations, difficulty = '') {
+  if (!bossName || !Array.isArray(parsedFormations) || parsedFormations.length === 0) {
+    return [];
+  }
+  const target = normalizeQuestToken(stripQuestDecoration(bossName));
+  if (!target) return [];
+
+  const matched = parsedFormations.filter((q) => {
+    const hasAnyChar = Array.isArray(q.slots) && q.slots.some((s) => s.charName !== '');
+    if (!hasAnyChar) return false;
+
+    const categoryStr = String(q.category || '');
+    const rawQuestName = String(q.questName || '');
+
+    // 1. 星墓・天魔・禁忌など、絶級降臨以外のカテゴリ・クエスト名を除外
+    if (EXCLUDED_FORMATION_CATEGORIES.some((kw) => categoryStr.includes(kw))) {
+      return false;
+    }
+    if (rawQuestName.includes('星墓')) {
+      return false;
+    }
+
+    // 2. 編成カテゴリに別の絶級難易度名が明記されている場合は除外
+    if (difficulty) {
+      const catDiff = ZETSUKYU_DIFFS.find((d) => categoryStr.includes(d));
+      if (catDiff && catDiff !== difficulty) {
+        return false;
+      }
+    }
+
+    // 3. クエスト名を厳格照合（完全一致 or スペース区切りトークン一致のみ許可）
+    const cleanedQuest = stripQuestDecoration(rawQuestName);
+    const fullQuestKey = normalizeQuestToken(cleanedQuest);
+    if (!fullQuestKey) return false;
+
+    if (fullQuestKey === target) return true;
+
+    const tokens = cleanedQuest
+      .split(/\s+/)
+      .map((t) => normalizeQuestToken(t))
+      .filter(Boolean);
+
+    return tokens.includes(target);
+  });
+
+  return matched.sort((a, b) => Number(b.isVisible) - Number(a.isVisible));
+}
+
+// 現在時刻（12:00〜翌11:59枠）に該当する「今日の絶級降臨」を返す
+export function getCurrentAdventDay(days, nowMs = Date.now()) {
+  if (!Array.isArray(days) || days.length === 0) {
+    return { day: null, isLive: false };
+  }
+
+  const liveDay = days.find(
+    (d) => Number(d.startMs) <= nowMs && nowMs <= Number(d.endMs)
+  );
+  if (liveDay) {
+    return { day: liveDay, isLive: true };
+  }
+
+  const upcomingDay = days.find((d) => Number(d.endMs) >= nowMs);
+  if (upcomingDay) {
+    return { day: upcomingDay, isLive: false };
+  }
+
+  return { day: days[days.length - 1], isLive: false };
+}
+
+// 降臨クエストの編成確認モーダル（ホーム画面・降臨タブ共通）
+export function QuestFormationModal({ questInfo, onClose, onJumpToFormation }) {
+  useEffect(() => {
+    if (!questInfo) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [questInfo, onClose]);
+
+  if (!questInfo) return null;
+
+  const {
+    name,
+    difficulty,
+    dayLabel,
+    isUnkyoku = false,
+    attr = '',
+    formations = [],
+  } = questInfo;
+  const gameWithSearchUrl = buildGameWithQuestSearchUrl(name, difficulty);
+
+  return (
+    <div className="char-modal-overlay" onClick={onClose}>
+      <div className="char-modal advent-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="char-modal-header">
+          <div className="char-modal-title-group">
+            <span className={`advent-diff-badge ${getDifficultyClass(difficulty)}`}>
+              {difficulty}
+            </span>
+            {attr && <span className={`attr attr-${attr}`}>{attr}</span>}
+            <h3 className="char-modal-title">{name}</h3>
+            {isUnkyoku && (
+              <span className="advent-unkyoku-badge modal-badge">🍀 運極済</span>
+            )}
+          </div>
+          <button
+            className="sch-modal-close-x"
+            onClick={onClose}
+            aria-label="閉じる"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="char-modal-meta-bar">
+          {dayLabel && (
+            <div className="char-modal-meta-tags">
+              <span className="char-meta-pill">🗓️ {dayLabel}</span>
+              <span className="char-meta-pill is-owned">
+                登録編成: {formations.length} 件
+              </span>
+            </div>
+          )}
+
+          <a
+            href={gameWithSearchUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="char-perf-search-btn"
+          >
+            🔎 クエストを検索（GameWith / モンスト攻略） ↗
+          </a>
+        </div>
+
+        <div className="char-modal-body">
+          <div className="char-modal-section">
+            <h4 className="char-modal-section-title">⚔️ 登録済みの周回・攻略編成</h4>
+
+            {formations.length === 0 ? (
+              <div className="char-modal-empty">
+                「編成」シートにこのクエストの登録はまだありません。
+              </div>
+            ) : (
+              <div className="advent-modal-formations">
+                {formations.map((quest) => {
+                  const cardAttr =
+                    quest.attr || detectFallbackAttr(quest.questName, quest.slots);
+                  return (
+                    <div
+                      key={quest.id}
+                      className={`quest-card quest-attr-${cardAttr}`}
+                      style={!quest.isVisible ? { opacity: 0.7 } : {}}
+                    >
+                      <div className="quest-card-header">
+                        <div className="quest-title-group">
+                          <span className="quest-category-badge">{quest.category}</span>
+                          <h4 className="quest-name">
+                            {quest.questName}
+                            {!quest.isVisible && (
+                              <span className="char-hidden-tag"> (非表示)</span>
+                            )}
+                          </h4>
+                        </div>
+                        <div className="quest-meta-group">
+                          {quest.guardian && (
+                            <span className="guardian-badge">
+                              守護獣: {quest.guardian}
+                            </span>
+                          )}
+                          {quest.updatedAt && (
+                            <span className="quest-date">{quest.updatedAt}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="quest-slots">
+                        {quest.slots.map((slot, idx) => (
+                          <div key={idx} className="slot-row">
+                            <div className="slot-left">
+                              <span className="slot-number">{slot.slotLabel}</span>
+                              <span
+                                className={`slot-account ${
+                                  slot.account ? 'active' : 'empty'
+                                }`}
+                              >
+                                {slot.account || '-'}
+                              </span>
+                              <span className="slot-char-name">
+                                {slot.charName || (
+                                  <span style={{ color: '#555' }}>未設定</span>
+                                )}
+                              </span>
+                            </div>
+
+                            <div className="slot-right">
+                              {slot.fruits && (
+                                <div className="slot-tag fruits-tag">
+                                  <span className="tag-label">実</span>
+                                  {slot.fruits}
+                                </div>
+                              )}
+                              {slot.crest && (
+                                <div className="slot-tag crest-tag">
+                                  <span className="tag-label">紋章</span>
+                                  {slot.crest}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {quest.notes.length > 0 && (
+                        <div className="quest-note">
+                          <span className="note-icon">📝</span>
+                          <div className="note-lines">
+                            {quest.notes.map((line, nIdx) => (
+                              <div key={nIdx}>{line}</div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="sch-modal-footer sch-modal-footer-split">
+          <div className="sch-modal-footer-left">
+            {onJumpToFormation && (
+              <button
+                className="sch-btn"
+                onClick={() => {
+                  onClose();
+                  onJumpToFormation();
+                }}
+              >
+                ⚔️ 編成タブを開く
+              </button>
+            )}
+          </div>
+          <button className="sch-modal-close-btn" onClick={onClose}>
+            閉じる
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function AdventTab({
+  historyData,
+  collectionData,
+  updatedAt,
+  formationData,
+  onJumpToFormation,
+}) {
+  const [selectedDiff, setSelectedDiff] = useState('すべて');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [onlyWithFormation, setOnlyWithFormation] = useState(false);
+  const [onlyUnfinished, setOnlyUnfinished] = useState(false);
+  const [hideEndedDays, setHideEndedDays] = useState(true);
+  const [pastVisibleCount, setPastVisibleCount] = useState(30);
+  const [selectedQuestModal, setSelectedQuestModal] = useState(null);
+
+  const parsedDays = useMemo(
+    () => parseAdventHistorySheet(historyData),
+    [historyData]
+  );
+
+  const collectionIndex = useMemo(
+    () => parseAdventCollectionSheet(collectionData),
+    [collectionData]
+  );
+
+  const parsedFormations = useMemo(
+    () => parseFormationQuests(formationData),
+    [formationData]
+  );
+
+  const nowMs = Date.now();
+  const currentYear = new Date(nowMs).getFullYear();
+  const { day: currentDay } = useMemo(
+    () => getCurrentAdventDay(parsedDays, nowMs),
+    [parsedDays, nowMs]
+  );
+
+  // 「開催中・今後の予定（昇順）」と「過去の降臨履歴（新しい順）」に分けて整理
+  const { upcomingDays, pastDays } = useMemo(() => {
+    const qLower = searchTerm.trim().toLowerCase();
+    const upcoming = [];
+    const past = [];
+
+    parsedDays.forEach((day) => {
+      const isLive = Number(day.startMs) <= nowMs && nowMs <= Number(day.endMs);
+      const isEnded = Number(day.endMs) < nowMs;
+      const isNext =
+        currentDay &&
+        !isLive &&
+        !isEnded &&
+        Number(day.startMs) >= Number(currentDay.endMs) &&
+        Number(day.startMs) - Number(currentDay.endMs) <= 24 * 60 * 60 * 1000;
+
+      const quests = (day.quests || [])
+        .map((q) => {
+          const colInfo = findAdventCollectionInfo(
+            q.name,
+            q.difficulty,
+            collectionIndex
+          );
+          return {
+            ...q,
+            isUnkyoku: Boolean(colInfo && colInfo.isUnkyoku),
+            attr: colInfo ? colInfo.attr : '',
+            formations: findMatchingFormations(
+              q.name,
+              parsedFormations,
+              q.difficulty
+            ),
+          };
+        })
+        .filter((q) => {
+          if (selectedDiff !== 'すべて' && q.difficulty !== selectedDiff) {
+            return false;
+          }
+          if (onlyWithFormation && q.formations.length === 0) {
+            return false;
+          }
+          if (onlyUnfinished && q.isUnkyoku) {
+            return false;
+          }
+          if (
+            qLower &&
+            !q.name.toLowerCase().includes(qLower) &&
+            !q.difficulty.includes(qLower) &&
+            !day.label.toLowerCase().includes(qLower)
+          ) {
+            return false;
+          }
+          return true;
+        });
+
+      if (quests.length === 0) return;
+
+      const enriched = {
+        ...day,
+        isLive,
+        isEnded,
+        isNext,
+        quests,
+      };
+
+      if (isEnded) {
+        past.push(enriched);
+      } else {
+        upcoming.push(enriched);
+      }
+    });
+
+    past.sort((a, b) => b.startMs - a.startMs);
+
+    return { upcomingDays: upcoming, pastDays: past };
+  }, [
+    parsedDays,
+    collectionIndex,
+    parsedFormations,
+    selectedDiff,
+    searchTerm,
+    onlyWithFormation,
+    onlyUnfinished,
+    nowMs,
+    currentDay,
+  ]);
+
+  if (parsedDays.length === 0) {
+    return (
+      <div className="advent-wrapper">
+        <div className="generic-table-wrapper">
+          <h2 className="tab-title">⚔️ 絶級 降臨スケジュール</h2>
+          <p style={{ color: '#aaa', lineHeight: 1.7 }}>
+            「降臨履歴」シートにデータがまだありません。
+            <br />
+            Apps Script で <code>fetchZetsukyuAdventSchedule</code> を1回実行してから、右上の「↻」ボタンで再同期してみてね。
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const renderDayCard = (day) => (
+    <section
+      key={day.dateKey}
+      className={`advent-day-card ${day.isLive ? 'is-live' : ''} ${
+        day.isEnded ? 'is-ended' : ''
+      }`}
+    >
+      <div className="advent-day-header">
+        <div className="advent-day-title-group">
+          {day.isLive && (
+            <span className="advent-status-pill is-live">🔥 開催中</span>
+          )}
+          {day.isNext && (
+            <span className="advent-status-pill is-next">▶ 明日</span>
+          )}
+          {day.isEnded && (
+            <span className="advent-status-pill is-ended">終了済</span>
+          )}
+          <h3 className="advent-day-label">
+            {day.year !== currentYear ? `${day.year}/` : ''}
+            {day.label}
+          </h3>
+        </div>
+        <span className="advent-day-count">{day.quests.length} クエスト</span>
+      </div>
+
+      <div className="advent-quest-grid">
+        {day.quests.map((q) => {
+          const hasFormation = q.formations.length > 0;
+          const searchUrl = buildGameWithQuestSearchUrl(q.name, q.difficulty);
+          return (
+            <div
+              key={`${day.dateKey}-${q.name}-${q.difficulty}`}
+              className={`advent-quest-item ${getDifficultyClass(q.difficulty)} ${
+                hasFormation ? 'has-formation' : ''
+              } ${q.isUnkyoku ? 'is-unkyoku' : ''}`}
+            >
+              <div className="advent-quest-main">
+                <span
+                  className={`advent-diff-badge ${getDifficultyClass(q.difficulty)}`}
+                >
+                  {q.difficulty}
+                </span>
+                {q.attr && (
+                  <span
+                    className={`advent-attr-dot attr-dot-${q.attr}`}
+                    title={`${q.attr}属性`}
+                  />
+                )}
+                <a
+                  href={searchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="advent-quest-link"
+                  title="クエストを検索（GameWith / モンスト攻略）"
+                >
+                  <span className="advent-quest-name">{q.name}</span>
+                  <span className="advent-ext-icon">↗</span>
+                </a>
+                {q.isUnkyoku && (
+                  <span className="advent-unkyoku-badge" title="運極済み">
+                    🍀
+                  </span>
+                )}
+              </div>
+
+              <div className="advent-quest-actions">
+                {hasFormation && (
+                  <button
+                    type="button"
+                    className="advent-formation-btn"
+                    onClick={() =>
+                      setSelectedQuestModal({
+                        ...q,
+                        dayLabel: `${day.year !== currentYear ? `${day.year}/` : ''}${day.label}`,
+                      })
+                    }
+                  >
+                    📋 編成あり
+                    {q.formations.length > 1 ? ` (${q.formations.length})` : ''}
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+
+  const visiblePastDays = pastDays.slice(0, pastVisibleCount);
+  const hasVisibleAny =
+    upcomingDays.length > 0 || (!hideEndedDays && visiblePastDays.length > 0);
+
+  return (
+    <div className="advent-wrapper">
+      <div className="advent-header">
+        <div>
+          <h2 className="advent-title">⚔️ 絶級 降臨スケジュール</h2>
+          <p className="advent-subtitle">
+            滅絶・黎絶・轟絶・爆絶（12:00〜翌11:59枠）／運極済みは 🍀 表示・攻略はGameWith検索
+          </p>
+        </div>
+        <div className="advent-header-meta">
+          <span className="schedule-sync-badge">
+            記録日数: {parsedDays.length}日分
+            {updatedAt ? ` ／ 取得: ${updatedAt}` : ''}
+          </span>
+        </div>
+      </div>
+
+      {/* フィルターバー */}
+      <div className="filter-section advent-filter-box">
+        <input
+          type="text"
+          className="search-input"
+          style={{ marginBottom: '10px' }}
+          placeholder="クエスト名・日付で検索（例: フィロソフィア、イプエクティ）..."
+          value={searchTerm}
+          onChange={(e) => {
+            setSearchTerm(e.target.value);
+            setPastVisibleCount(30);
+          }}
+        />
+
+        <div className="filter-row" style={{ alignItems: 'center' }}>
+          <span className="filter-label" style={{ width: 'auto', marginTop: 0 }}>
+            難易度:
+          </span>
+          <div className="attr-filters">
+            {DIFFICULTIES.map((diff) => (
+              <button
+                key={diff}
+                className={`attr-btn advent-diff-filter-btn ${
+                  diff !== 'すべて' ? getDifficultyClass(diff) : ''
+                } ${selectedDiff === diff ? 'active' : ''}`}
+                onClick={() => setSelectedDiff(diff)}
+              >
+                {diff}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="advent-filter-options">
+          <label className="daily-checkbox-label">
+            <input
+              type="checkbox"
+              checked={onlyUnfinished}
+              onChange={(e) => setOnlyUnfinished(e.target.checked)}
+            />
+            🍀 未運極のみ表示
+          </label>
+          <label className="daily-checkbox-label">
+            <input
+              type="checkbox"
+              checked={onlyWithFormation}
+              onChange={(e) => setOnlyWithFormation(e.target.checked)}
+            />
+            📋 編成登録ありのみ表示
+          </label>
+          <label className="daily-checkbox-label">
+            <input
+              type="checkbox"
+              checked={hideEndedDays}
+              onChange={(e) => setHideEndedDays(e.target.checked)}
+            />
+            終了済みの日程を隠す（過去 {pastDays.length} 日分）
+          </label>
+        </div>
+      </div>
+
+      {/* 予定一覧 */}
+      {!hasVisibleAny ? (
+        <div className="sch-search-empty">
+          条件に一致する開催中・今後の絶級降臨はありません。
+          {hideEndedDays && pastDays.length > 0 && (
+            <div style={{ marginTop: '10px' }}>
+              <button
+                type="button"
+                className="daily-more-btn"
+                onClick={() => setHideEndedDays(false)}
+              >
+                🕒 過去の降臨履歴から {pastDays.length} 日分を表示する
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="advent-day-list">
+          {upcomingDays.map(renderDayCard)}
+
+          {hideEndedDays && searchTerm.trim() !== '' && pastDays.length > 0 && (
+            <div className="advent-past-hint-bar">
+              <span>
+                💡 過去の降臨履歴にも <strong>{pastDays.length}日分</strong>{' '}
+                の一致があります
+              </span>
+              <button
+                type="button"
+                className="sch-btn"
+                onClick={() => setHideEndedDays(false)}
+              >
+                過去履歴を表示
+              </button>
+            </div>
+          )}
+
+          {!hideEndedDays && pastDays.length > 0 && (
+            <>
+              <div className="advent-history-divider">
+                <span>🕒 過去の降臨履歴（新しい順・全 {pastDays.length} 日分）</span>
+              </div>
+              {visiblePastDays.map(renderDayCard)}
+
+              {pastDays.length > pastVisibleCount && (
+                <div className="daily-more-bar" style={{ marginTop: '6px' }}>
+                  <button
+                    type="button"
+                    className="daily-more-btn"
+                    onClick={() => setPastVisibleCount((prev) => prev + 30)}
+                  >
+                    さらに過去30日分を読み込む（残り {pastDays.length - pastVisibleCount} 日分）
+                  </button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* 編成確認モーダル */}
+      <QuestFormationModal
+        questInfo={selectedQuestModal}
+        onClose={() => setSelectedQuestModal(null)}
+        onJumpToFormation={onJumpToFormation}
+      />
+    </div>
+  );
+}

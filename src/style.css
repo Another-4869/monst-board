@@ -3793,3 +3793,920 @@
 .sch-gantt-row.is-ended-row .sch-event-bar {
   opacity: 0.55;
 }
+
+/* =========================================================
+   絶級 降臨スケジュール（AdventTab ＆ ホーム今日の降臨カード）
+   ========================================================= */
+   .advent-wrapper {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding-bottom: 32px;
+    overflow: visible !important;
+  }
+  
+  .advent-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  
+  .advent-title {
+    margin: 0;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: #f9fafb;
+  }
+  
+  .advent-subtitle {
+    margin: 4px 0 0;
+    font-size: 0.8rem;
+    color: #9ca3af;
+  }
+  
+  .advent-header-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  
+  .advent-source-link {
+    font-size: 0.78rem;
+    color: #60a5fa;
+    text-decoration: none;
+    background: rgba(59, 130, 246, 0.12);
+    border: 1px solid rgba(59, 130, 246, 0.35);
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-weight: 600;
+    transition: background 0.15s, color 0.15s;
+  }
+  
+  .advent-source-link:hover {
+    background: rgba(59, 130, 246, 0.25);
+    color: #eff6ff;
+  }
+  
+  .advent-filter-box {
+    margin-bottom: 16px;
+    padding: 12px 14px;
+  }
+  
+  .advent-filter-options {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+    padding-top: 6px;
+    border-top: 1px solid #2e2e2e;
+  }
+  
+  /* 難易度カラーバッジ */
+  .advent-diff-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 5px;
+    min-width: 34px;
+    letter-spacing: 0.5px;
+    flex-shrink: 0;
+  }
+  
+  .advent-diff-badge.diff-metsuzetsu {
+    background: linear-gradient(135deg, #dc2626, #b45309);
+    color: #fef3c7;
+    border: 1px solid #f59e0b;
+  }
+  
+  .advent-diff-badge.diff-reizetsu {
+    background: rgba(192, 38, 211, 0.25);
+    color: #f0abfc;
+    border: 1px solid rgba(217, 70, 239, 0.55);
+  }
+  
+  .advent-diff-badge.diff-gouzetsu {
+    background: rgba(234, 88, 12, 0.24);
+    color: #fdba74;
+    border: 1px solid rgba(251, 146, 60, 0.55);
+  }
+  
+  .advent-diff-badge.diff-bakuzetsu {
+    background: rgba(37, 99, 235, 0.24);
+    color: #93c5fd;
+    border: 1px solid rgba(96, 165, 250, 0.5);
+  }
+  
+  .advent-diff-badge.diff-other {
+    background: #334155;
+    color: #e2e8f0;
+    border: 1px solid #475569;
+  }
+  
+  /* 難易度フィルタボタン（アクティブ色） */
+  .advent-diff-filter-btn.active {
+    background-color: #4fc3f7;
+    color: #000;
+    border-color: #4fc3f7;
+  }
+  .advent-diff-filter-btn.diff-metsuzetsu.active {
+    background: linear-gradient(135deg, #dc2626, #b45309);
+    color: #fff;
+    border-color: #f59e0b;
+  }
+  .advent-diff-filter-btn.diff-reizetsu.active {
+    background-color: #a21caf;
+    color: #fff;
+    border-color: #e879f9;
+  }
+  .advent-diff-filter-btn.diff-gouzetsu.active {
+    background-color: #ea580c;
+    color: #fff;
+    border-color: #fb923c;
+  }
+  .advent-diff-filter-btn.diff-bakuzetsu.active {
+    background-color: #2563eb;
+    color: #fff;
+    border-color: #60a5fa;
+  }
+  
+  /* 開催中／明日／終了済ピル */
+  .advent-status-pill {
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  
+  .advent-status-pill.is-live {
+    background: rgba(239, 68, 68, 0.2);
+    color: #fca5a5;
+    border: 1px solid rgba(248, 113, 113, 0.55);
+  }
+  
+  .advent-status-pill.is-next {
+    background: rgba(59, 130, 246, 0.2);
+    color: #93c5fd;
+    border: 1px solid rgba(96, 165, 250, 0.45);
+  }
+  
+  .advent-status-pill.is-ended {
+    background: rgba(100, 116, 139, 0.2);
+    color: #94a3b8;
+    border: 1px solid rgba(100, 116, 139, 0.4);
+  }
+  
+  /* 日別カード */
+  .advent-day-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  
+  .advent-day-card {
+    background-color: #1a1e26;
+    border: 1px solid #2e3748;
+    border-left: 4px solid #475569;
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  
+  .advent-day-card.is-live {
+    border-color: rgba(248, 113, 113, 0.5);
+    border-left: 5px solid #ef4444;
+    background: linear-gradient(180deg, rgba(239, 68, 68, 0.08) 0%, #1a1e26 55%);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  }
+  
+  .advent-day-card.is-ended {
+    opacity: 0.65;
+  }
+  
+  .advent-day-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  
+  .advent-day-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  
+  .advent-day-label {
+    margin: 0;
+    font-size: 1rem;
+    font-family: monospace;
+    color: #f8fafc;
+  }
+  
+  .advent-day-count {
+    font-size: 0.78rem;
+    color: #94a3b8;
+  }
+  
+  /* クエスト一覧グリッド */
+  .advent-quest-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 8px;
+  }
+  
+  .advent-quest-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background-color: #12161f;
+    border: 1px solid #283142;
+    border-left: 3px solid #64748b;
+    border-radius: 8px;
+    padding: 9px 11px;
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+  
+  .advent-quest-item:hover {
+    background-color: #182030;
+    border-color: #475569;
+  }
+  
+  .advent-quest-item.diff-metsuzetsu { border-left-color: #f59e0b; }
+  .advent-quest-item.diff-reizetsu { border-left-color: #d946ef; }
+  .advent-quest-item.diff-gouzetsu { border-left-color: #fb923c; }
+  .advent-quest-item.diff-bakuzetsu { border-left-color: #60a5fa; }
+  
+  .advent-quest-main {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    flex: 1;
+  }
+  
+  .advent-quest-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: #f8fafc;
+    text-decoration: none;
+    font-weight: 700;
+    font-size: 0.92rem;
+    min-width: 0;
+    transition: color 0.15s;
+  }
+  
+  .advent-quest-link:hover {
+    color: #60a5fa;
+  }
+  
+  .advent-quest-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  
+  .advent-ext-icon {
+    font-size: 0.75rem;
+    color: #64748b;
+    flex-shrink: 0;
+  }
+  
+  .advent-quest-link:hover .advent-ext-icon {
+    color: #60a5fa;
+  }
+  
+  .advent-quest-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  
+  /* 編成連動ボタン */
+  .advent-formation-btn {
+    background: rgba(79, 195, 247, 0.16);
+    color: #7dd3fc;
+    border: 1px solid rgba(79, 195, 247, 0.45);
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s, color 0.15s;
+  }
+  
+  .advent-formation-btn:hover {
+    background: rgba(79, 195, 247, 0.3);
+    color: #ffffff;
+  }
+  
+  .advent-formation-btn.compact {
+    padding: 2px 7px;
+    font-size: 0.72rem;
+  }
+  
+  /* 編成確認モーダル（幅を少し広めに） */
+  .advent-modal {
+    max-width: 640px;
+  }
+  
+  .advent-modal-formations {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  
+  /* ホーム画面用「今日の絶級降臨」コンパクトカード */
+  .home-advent-card {
+    background-color: #1e1e1e;
+    border: 1px solid #333;
+    border-left: 4px solid #ef4444;
+    border-radius: 10px;
+    padding: 12px 14px;
+    cursor: pointer;
+    transition: background-color 0.15s, border-color 0.15s;
+  }
+  
+  .home-advent-card:hover {
+    background-color: #242424;
+    border-color: rgba(248, 113, 113, 0.65);
+  }
+  
+  .home-advent-period {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.76rem;
+    font-family: monospace;
+    color: #9ca3af;
+    margin-bottom: 10px;
+  }
+  
+  .home-advent-tap-hint {
+    color: #60a5fa;
+    font-family: sans-serif;
+    font-weight: 600;
+  }
+  
+  .home-advent-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  
+  .home-advent-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background-color: #252525;
+    border-left: 3px solid #64748b;
+    border-radius: 6px;
+    padding: 6px 10px;
+  }
+  
+  .home-advent-row.diff-metsuzetsu { border-left-color: #f59e0b; }
+  .home-advent-row.diff-reizetsu { border-left-color: #d946ef; }
+  .home-advent-row.diff-gouzetsu { border-left-color: #fb923c; }
+  .home-advent-row.diff-bakuzetsu { border-left-color: #60a5fa; }
+  
+  .home-advent-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  
+  .home-advent-name {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: #f8fafc;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  
+  .home-advent-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  
+  .home-advent-guide-link {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #93c5fd;
+    text-decoration: none;
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(96, 165, 250, 0.35);
+    border-radius: 5px;
+    padding: 2px 7px;
+    white-space: nowrap;
+    transition: background 0.15s, color 0.15s;
+  }
+  
+  .home-advent-guide-link:hover {
+    background: rgba(59, 130, 246, 0.3);
+    color: #fff;
+  }
+  
+  .home-nav-badge.advent-nav-badge {
+    background-color: rgba(239, 68, 68, 0.18);
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.45);
+  }
+  
+  @media screen and (max-width: 640px) {
+    .advent-quest-grid {
+      grid-template-columns: 1fr;
+    }
+    .home-advent-tap-hint {
+      display: none;
+    }
+  }
+
+  /* 過去の降臨履歴セクション区切り＆検索ヒット案内 */
+.advent-history-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 6px 2px;
+  color: #94a3b8;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.advent-history-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #2e3748;
+}
+
+.advent-past-hint-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: rgba(59, 130, 246, 0.1);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 0.84rem;
+  color: #cbd5e1;
+}
+
+/* =========================================================
+   降臨集め連携：運極バッジ（🍀）＆ 属性ドット
+   ========================================================= */
+   .advent-unkyoku-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 0.78rem;
+    line-height: 1;
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: rgba(34, 197, 94, 0.16);
+    border: 1px solid rgba(74, 222, 128, 0.45);
+    color: #86efac;
+    flex-shrink: 0;
+    box-shadow: 0 0 8px rgba(34, 197, 94, 0.18);
+  }
+  
+  .advent-unkyoku-badge.compact {
+    font-size: 0.72rem;
+    padding: 2px 5px;
+  }
+  
+  .advent-unkyoku-badge.modal-badge {
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 3px 9px;
+  }
+  
+  .advent-quest-item.is-unkyoku {
+    background: linear-gradient(90deg, rgba(34, 197, 94, 0.09) 0%, #12161f 75%);
+    border-color: rgba(74, 222, 128, 0.28);
+  }
+  
+  .home-advent-row.is-unkyoku {
+    background: linear-gradient(90deg, rgba(34, 197, 94, 0.1) 0%, #252525 75%);
+  }
+  
+  /* さりげない属性ドット（B列連携） */
+  .advent-attr-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+  }
+  
+  .advent-attr-dot.attr-dot-火 { background-color: #ef4444; }
+  .advent-attr-dot.attr-dot-水 { background-color: #3b82f6; }
+  .advent-attr-dot.attr-dot-木 { background-color: #22c55e; }
+  .advent-attr-dot.attr-dot-光 { background-color: #facc15; }
+  .advent-attr-dot.attr-dot-闇 { background-color: #a855f7; }
+
+
+  /* =========================================================
+   降臨運極状況タブ（AdventCollectionTab）
+   ========================================================= */
+.collection-wrapper {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding-bottom: 36px;
+  overflow: visible !important;
+}
+
+.collection-header {
+  margin-bottom: 14px;
+}
+
+/* 全体＆絶級 達成率ヒーローカード */
+.collection-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.collection-hero-card {
+  background-color: #1a1e26;
+  border: 1px solid #2e3748;
+  border-top: 3px solid #22c55e;
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.collection-hero-card.is-zetsukyu {
+  border-top-color: #f97316;
+}
+
+.collection-hero-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.collection-hero-label {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.collection-hero-rate {
+  font-family: monospace;
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #4ade80;
+}
+
+.collection-hero-rate.is-zetsukyu {
+  color: #fb923c;
+}
+
+.collection-hero-nums {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.collection-hero-nums strong {
+  font-family: monospace;
+  font-size: 1.5rem;
+  color: #fff;
+}
+
+.collection-hero-slash {
+  font-family: monospace;
+  font-size: 0.92rem;
+  color: #94a3b8;
+}
+
+.collection-hero-rem {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+/* プログレスバー */
+.collection-progress-track {
+  width: 100%;
+  height: 8px;
+  background-color: #0f141e;
+  border: 1px solid #263042;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.collection-progress-track.thin {
+  height: 5px;
+}
+
+.collection-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #4fc3f7;
+  transition: width 0.25s ease;
+}
+
+.collection-progress-fill.is-overall {
+  background: linear-gradient(90deg, #16a34a, #4ade80);
+}
+.collection-progress-fill.is-zetsukyu {
+  background: linear-gradient(90deg, #ea580c, #facc15);
+}
+.collection-progress-fill.diff-metsuzetsu { background: #f59e0b; }
+.collection-progress-fill.diff-reizetsu { background: #d946ef; }
+.collection-progress-fill.diff-gouzetsu { background: #fb923c; }
+.collection-progress-fill.diff-bakuzetsu { background: #60a5fa; }
+.collection-progress-fill.diff-chouzetsu { background: #38bdf8; }
+.collection-progress-fill.diff-choukyukyoku { background: #f43f5e; }
+.collection-progress-fill.diff-gekikyukyoku { background: #a78bfa; }
+.collection-progress-fill.diff-kyukyoku { background: #4ade80; }
+
+/* 難易度別サマリーミニカード */
+.collection-diff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.collection-diff-card {
+  background-color: #1a1e26;
+  border: 1px solid #2e3748;
+  border-radius: 8px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  cursor: pointer;
+  text-align: left;
+  color: #fff;
+  transition: transform 0.12s, border-color 0.15s, background-color 0.15s;
+}
+
+.collection-diff-card:hover {
+  transform: translateY(-2px);
+  background-color: #212836;
+  border-color: #475569;
+}
+
+.collection-diff-card.selected {
+  outline: 2px solid #4fc3f7;
+  background-color: #1e293b;
+}
+
+.collection-diff-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.collection-diff-rate {
+  font-family: monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.collection-diff-count {
+  font-family: monospace;
+  font-size: 0.85rem;
+  color: #94a3b8;
+}
+
+.collection-diff-count strong {
+  font-size: 1.05rem;
+  color: #f8fafc;
+}
+
+/* 追加難易度バッジ（超絶・超究極・激究極・究極） */
+.advent-diff-badge.diff-chouzetsu {
+  background: rgba(14, 165, 233, 0.22);
+  color: #7dd3fc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+
+.advent-diff-badge.diff-choukyukyoku {
+  background: rgba(244, 63, 94, 0.22);
+  color: #fda4af;
+  border: 1px solid rgba(251, 113, 133, 0.5);
+}
+
+.advent-diff-badge.diff-gekikyukyoku {
+  background: rgba(139, 92, 246, 0.22);
+  color: #c4b5fd;
+  border: 1px solid rgba(167, 139, 250, 0.48);
+}
+
+.advent-diff-badge.diff-kyukyoku {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+  border: 1px solid rgba(74, 222, 128, 0.4);
+}
+
+/* フィルターボックス */
+.collection-filter-box {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+}
+
+.collection-search-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.collection-sort-select {
+  background-color: #121212;
+  color: #e5e7eb;
+  border: 1px solid #444;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.collection-sort-select:focus {
+  outline: none;
+  border-color: #4fc3f7;
+}
+
+.collection-status-btn.active,
+.collection-diff-btn.active {
+  background-color: #4fc3f7;
+  color: #000;
+  border-color: #4fc3f7;
+}
+
+.collection-status-btn.is-done.active {
+  background-color: #22c55e;
+  color: #000;
+  border-color: #4ade80;
+}
+
+.collection-result-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #2e2e2e;
+}
+
+.collection-result-text {
+  font-size: 0.82rem;
+  color: #94a3b8;
+}
+
+.collection-result-text strong {
+  color: #f8fafc;
+  font-family: monospace;
+}
+
+/* キャラ一覧グリッド */
+.collection-list-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 8px;
+}
+
+.collection-char-card {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  background-color: #161b24;
+  border: 1px solid #283142;
+  border-left: 3px solid #475569;
+  border-radius: 8px;
+  padding: 8px 11px;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.collection-char-card:hover {
+  background-color: #1d2534;
+  border-color: #475569;
+}
+
+.collection-char-card.is-unkyoku {
+  background: linear-gradient(90deg, rgba(34, 197, 94, 0.11) 0%, #161b24 72%);
+  border-color: rgba(74, 222, 128, 0.3);
+}
+
+.collection-char-card.diff-metsuzetsu { border-left-color: #f59e0b; }
+.collection-char-card.diff-reizetsu { border-left-color: #d946ef; }
+.collection-char-card.diff-gouzetsu { border-left-color: #fb923c; }
+.collection-char-card.diff-bakuzetsu { border-left-color: #60a5fa; }
+.collection-char-card.diff-chouzetsu { border-left-color: #38bdf8; }
+.collection-char-card.diff-choukyukyoku { border-left-color: #f43f5e; }
+.collection-char-card.diff-gekikyukyoku { border-left-color: #a78bfa; }
+.collection-char-card.diff-kyukyoku { border-left-color: #4ade80; }
+
+.collection-char-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.collection-char-no {
+  font-family: monospace;
+  font-size: 0.76rem;
+  color: #778399;
+  min-width: 42px;
+  flex-shrink: 0;
+}
+
+.collection-attr-mini {
+  font-size: 0.7rem !important;
+  padding: 2px 5px !important;
+  min-width: 14px !important;
+  flex-shrink: 0;
+}
+
+.collection-char-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.collection-luck-pill {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.collection-luck-pill.is-done {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+  border: 1px solid rgba(74, 222, 128, 0.45);
+}
+
+.collection-luck-pill.is-none {
+  background: #1f2735;
+  color: #64748b;
+  border: 1px solid #334155;
+}
+
+.collection-more-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+
+/* ホーム画面のページ一覧バッジ用 */
+.home-nav-badge.collection-nav-badge {
+  background-color: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+  border-color: rgba(74, 222, 128, 0.42);
+}
+
+@media screen and (max-width: 768px) {
+  .collection-hero-grid {
+    grid-template-columns: 1fr;
+  }
+  .collection-list-grid {
+    grid-template-columns: 1fr;
+  }
+  .collection-sort-select {
+    width: 100%;
+  }
+}

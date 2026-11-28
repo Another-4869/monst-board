@@ -3,7 +3,7 @@ import './style.css';
 
 import CharacterTab from './components/CharacterTab';
 import WakuwakuTab from './components/WakuwakuTab';
-import FormationTab from './components/FormationTab';
+import FormationTab, { parseFormationQuests } from './components/FormationTab';
 import OrbTab from './components/OrbTab';
 import TodoTab from './components/TodoTab';
 import DailyLogTab, {
@@ -15,6 +15,19 @@ import ScheduleTab, {
   buildEventDoneKey,
   EventDetailModal,
 } from './components/ScheduleTab';
+import AdventTab, {
+  parseAdventHistorySheet,
+  parseAdventCollectionSheet,
+  findAdventCollectionInfo,
+  getCurrentAdventDay,
+  findMatchingFormations,
+  getDifficultyClass,
+  buildGameWithQuestSearchUrl,
+  QuestFormationModal,
+} from './components/AdventTab';
+import AdventCollectionTab, {
+  parseAdventCollectionRows,
+} from './components/AdventCollectionTab';
 import ChangelogTab, { CHANGELOG_DATA } from './components/ChangelogTab';
 
 // ChangelogTab.js の一番上にある最新バージョンと日付を自動取得
@@ -34,6 +47,8 @@ const NAV_ITEMS = [
   { id: 'オーブ', label: 'オーブ', icon: '💎', desc: '各アカウントのオーブ数・増減履歴' },
   { id: '日別記録', label: '日別記録', icon: '📅', desc: '日ごとのグループ別タスク・消化履歴' },
   { id: 'イベント予定', label: 'イベント予定', icon: '🗓️', desc: '公式イベント・定期イベ・ToDo期限カレンダー' },
+  { id: '降臨', label: '降臨', icon: '⚔️', desc: '絶級（滅絶・黎絶・轟絶・爆絶）の降臨スケジュール・履歴' },
+  { id: '降臨運極状況', label: '降臨運極状況', icon: '🍀', desc: '降臨キャラの運極達成率・難易度/属性別一覧' },
 ];
 
 // イベント予定シートの日時文字列をDateへ変換するヘルパー
@@ -101,6 +116,8 @@ export default function App() {
   // ホーム画面から開くイベント詳細モーダル用
   const [selectedHomeEvent, setSelectedHomeEvent] = useState(null);
   const [isSavingHomeManualDone, setIsSavingHomeManualDone] = useState(false);
+  // ホーム画面の絶級降臨カードから開く編成モーダル用
+  const [selectedHomeAdventQuest, setSelectedHomeAdventQuest] = useState(null);
 
   const API_URL =
     'https://script.google.com/macros/s/AKfycbwib0t7ry7W0YFitVtnwLp0FFI1hhMBMFNfpaWz_LqGRau5nB3PdnP2GGxIytCmRnvziA/exec';
@@ -224,6 +241,7 @@ export default function App() {
     setActiveTab(tabId);
     setIsMenuOpen(false);
     setSelectedHomeEvent(null);
+    setSelectedHomeAdventQuest(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -290,6 +308,61 @@ export default function App() {
       setIsSavingHomeManualDone(false);
     }
   };
+
+  // 編成シート＆降臨集めシートのパース結果
+  const parsedFormations = useMemo(
+    () => (sheetData ? parseFormationQuests(sheetData['編成']) : []),
+    [sheetData]
+  );
+
+  const adventCollectionIndex = useMemo(
+    () => parseAdventCollectionSheet(sheetData ? sheetData['降臨集め'] : null),
+    [sheetData]
+  );
+
+  // ホーム画面のページ一覧バッジ用：運極達成数サマリー
+  const collectionSummary = useMemo(() => {
+    const rows = parseAdventCollectionRows(
+      sheetData ? sheetData['降臨集め'] : null
+    );
+    if (rows.length === 0) return { total: 0, unkyoku: 0 };
+    const unkyoku = rows.filter((r) => r.isUnkyoku).length;
+    return { total: rows.length, unkyoku };
+  }, [sheetData]);
+
+  // ホーム画面用の「今日の絶級降臨（12:00〜翌11:59）」抽出（「降臨履歴」＋「降臨集め」連携）
+  const todayAdventData = useMemo(() => {
+    const historyRows = sheetData ? sheetData['降臨履歴'] : null;
+    const days = parseAdventHistorySheet(historyRows);
+    const { day, isLive } = getCurrentAdventDay(days);
+    if (!day) {
+      return {
+        day: null,
+        isLive: false,
+        quests: [],
+      };
+    }
+
+    const quests = (day.quests || []).map((q) => {
+      const colInfo = findAdventCollectionInfo(
+        q.name,
+        q.difficulty,
+        adventCollectionIndex
+      );
+      return {
+        ...q,
+        isUnkyoku: Boolean(colInfo && colInfo.isUnkyoku),
+        attr: colInfo ? colInfo.attr : '',
+        formations: findMatchingFormations(q.name, parsedFormations, q.difficulty),
+      };
+    });
+
+    return {
+      day,
+      isLive,
+      quests,
+    };
+  }, [sheetData, parsedFormations, adventCollectionIndex]);
 
   // ホーム画面用のサマリー＆統合タイムライン（ToDo＋イベント）抽出
   const dashboardStats = useMemo(() => {
@@ -414,19 +487,15 @@ export default function App() {
         const endParsed = parseEventDateTime(row[colEnd], true);
         if (!endParsed) continue;
 
-        // すでに終了しているイベントは除外
         if (endParsed.date.getTime() < now.getTime()) continue;
 
-        // まだ開始されていないイベントは除外
         const startDate = startParsed ? startParsed.date : null;
         const isStarted = !startDate || startDate.getTime() <= now.getTime();
         if (!isStarted) continue;
 
-        // 手動で「完了扱い」にしたイベントは除外
         const doneKey = buildEventDoneKey(false, title, startDate, endParsed.date);
         if (manualDoneSet.has(doneKey)) continue;
 
-        // 連携ToDoの取得と完了チェック
         const rawCheck = colTodoCheck !== -1 ? row[colTodoCheck] : false;
         const todoChecked =
           rawCheck === true ||
@@ -499,7 +568,6 @@ export default function App() {
           datePrefix: '終了',
           dateLabel: formatEventEndLabel(endParsed.date, endParsed.hasTime),
           sortTimeInDay: endParsed.date.getHours() * 60 + endParsed.date.getMinutes(),
-          // EventDetailModal 用の詳細データ
           eventDetail: {
             id: `home-ev-${i}`,
             doneKey,
@@ -692,7 +760,7 @@ export default function App() {
 
         {/* 3. コックピット2カラムエリア */}
         <div className="home-cockpit-grid">
-          {/* 左カラム：今日やること ＋ ページ一覧 */}
+          {/* 左カラム：今日やること ＋ 今日の絶級降臨 ＋ ページ一覧 */}
           <div className="home-col-left">
             <div className="home-section">
               <div className="home-section-header">
@@ -742,6 +810,107 @@ export default function App() {
               </div>
             </div>
 
+            {/* 今日の絶級降臨（12:00〜翌11:59）コンパクトカード */}
+            <div className="home-section">
+              <div className="home-section-header">
+                <div className="home-today-title-group">
+                  <h3 className="home-section-title">
+                    ⚔️ 今日の絶級降臨（12:00〜翌11:59）
+                  </h3>
+                  {todayAdventData.isLive && (
+                    <span className="advent-status-pill is-live">🔥 開催中</span>
+                  )}
+                </div>
+                <button
+                  className="home-more-link"
+                  onClick={() => handleSelectTab('降臨')}
+                >
+                  予定・履歴を見る →
+                </button>
+              </div>
+
+              <div
+                className="home-advent-card"
+                onClick={() => handleSelectTab('降臨')}
+              >
+                {todayAdventData.day && todayAdventData.quests.length > 0 ? (
+                  <>
+                    <div className="home-advent-period">
+                      <span>{todayAdventData.day.label}</span>
+                      <span className="home-advent-tap-hint">タップで一覧・履歴 →</span>
+                    </div>
+                    <div className="home-advent-list">
+                      {todayAdventData.quests.map((q) => (
+                        <div
+                          key={`${q.name}-${q.difficulty}`}
+                          className={`home-advent-row ${getDifficultyClass(
+                            q.difficulty
+                          )} ${q.isUnkyoku ? 'is-unkyoku' : ''}`}
+                        >
+                          <div className="home-advent-left">
+                            <span
+                              className={`advent-diff-badge ${getDifficultyClass(
+                                q.difficulty
+                              )}`}
+                            >
+                              {q.difficulty}
+                            </span>
+                            {q.attr && (
+                              <span
+                                className={`advent-attr-dot attr-dot-${q.attr}`}
+                                title={`${q.attr}属性`}
+                              />
+                            )}
+                            <span className="home-advent-name">{q.name}</span>
+                            {q.isUnkyoku && (
+                              <span
+                                className="advent-unkyoku-badge compact"
+                                title="運極済み"
+                              >
+                                🍀
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="home-advent-actions">
+                            {q.formations.length > 0 && (
+                              <button
+                                type="button"
+                                className="advent-formation-btn compact"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedHomeAdventQuest({
+                                    ...q,
+                                    dayLabel: todayAdventData.day.label,
+                                  });
+                                }}
+                              >
+                                📋 編成
+                              </button>
+                            )}
+                            <a
+                              href={buildGameWithQuestSearchUrl(q.name, q.difficulty)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="home-advent-guide-link"
+                              onClick={(e) => e.stopPropagation()}
+                              title="クエストを検索（GameWith / モンスト攻略）"
+                            >
+                              攻略 ↗
+                            </a>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <div className="home-today-empty">
+                    「降臨履歴」シートが未取得です（GASで取得後に再同期してください）
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div className="home-section">
               <h3 className="home-section-title">📂 ページ一覧</h3>
               <div className="home-nav-list">
@@ -775,6 +944,17 @@ export default function App() {
                             開催中 {dashboardStats.activeEventCount} 件
                           </span>
                         ) : null)}
+                      {item.id === '降臨' && todayAdventData.quests.length > 0 && (
+                        <span className="home-nav-badge advent-nav-badge">
+                          今日 {todayAdventData.quests.length} 件
+                        </span>
+                      )}
+                      {item.id === '降臨運極状況' &&
+                        collectionSummary.total > 0 && (
+                          <span className="home-nav-badge collection-nav-badge">
+                            🍀 {collectionSummary.unkyoku} / {collectionSummary.total}
+                          </span>
+                        )}
                       <span className="home-nav-arrow">→</span>
                     </div>
                   </button>
@@ -907,6 +1087,13 @@ export default function App() {
           onToggleManualDone={handleToggleHomeEventDone}
           isSaving={isSavingHomeManualDone}
         />
+
+        {/* ホーム画面用 絶級降臨の編成確認モーダル */}
+        <QuestFormationModal
+          questInfo={selectedHomeAdventQuest}
+          onClose={() => setSelectedHomeAdventQuest(null)}
+          onJumpToFormation={() => handleSelectTab('編成')}
+        />
       </div>
     );
   };
@@ -938,6 +1125,24 @@ export default function App() {
           <ScheduleTab
             allData={sheetData}
             onToggleManualDone={handleToggleManualDone}
+          />
+        );
+      case '降臨':
+        return (
+          <AdventTab
+            historyData={sheetData['降臨履歴']}
+            collectionData={sheetData['降臨集め']}
+            updatedAt={sheetData['_adventUpdatedAt']}
+            formationData={sheetData['編成']}
+            onJumpToFormation={() => handleSelectTab('編成')}
+          />
+        );
+      case '降臨運極状況':
+        return (
+          <AdventCollectionTab
+            data={sheetData['降臨集め']}
+            formationData={sheetData['編成']}
+            onJumpToFormation={() => handleSelectTab('編成')}
           />
         );
       case '変更履歴':
