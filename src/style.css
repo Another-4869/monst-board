@@ -4710,3 +4710,214 @@
     width: 100%;
   }
 }
+
+/* =========================================================
+   2〜3体運極 進捗カラー（緑 / 黄緑 / 黄）＆ 入手タグ
+   ========================================================= */
+/* コンプ（1/1, 2/2, 3/3）：緑 */
+.advent-unkyoku-badge.tier-complete,
+.collection-luck-pill.tier-complete {
+  background: rgba(34, 197, 94, 0.18);
+  border: 1px solid rgba(74, 222, 128, 0.48);
+  color: #86efac;
+}
+
+/* 途中（1/2, 2/3）：黄緑（ライム） */
+.advent-unkyoku-badge.tier-mid,
+.collection-luck-pill.tier-mid {
+  background: rgba(132, 204, 22, 0.16);
+  border: 1px solid rgba(163, 230, 53, 0.5);
+  color: #bef264;
+  box-shadow: 0 0 8px rgba(132, 204, 22, 0.14);
+}
+
+/* 序盤（1/3）：黄（アンバー） */
+.advent-unkyoku-badge.tier-low,
+.collection-luck-pill.tier-low {
+  background: rgba(250, 204, 21, 0.15);
+  border: 1px solid rgba(250, 204, 21, 0.5);
+  color: #fde047;
+  box-shadow: 0 0 8px rgba(250, 204, 21, 0.14);
+}
+
+/* 未着手・対象外 */
+.collection-luck-pill.tier-none {
+  background: #1f2735;
+  color: #64748b;
+  border: 1px solid #334155;
+}
+
+.collection-luck-pill.tier-excluded {
+  background: #171c26;
+  color: #475569;
+  border: 1px dashed #334155;
+}
+
+/* カード背景のさりげない段階ハイライト */
+.collection-char-card.is-unkyoku-mid,
+.advent-quest-item.is-unkyoku-mid {
+  background: linear-gradient(90deg, rgba(132, 204, 22, 0.1) 0%, #161b24 72%);
+  border-color: rgba(163, 230, 53, 0.3);
+}
+
+.collection-char-card.is-unkyoku-low,
+.advent-quest-item.is-unkyoku-low {
+  background: linear-gradient(90deg, rgba(250, 204, 21, 0.1) 0%, #161b24 72%);
+  border-color: rgba(250, 204, 21, 0.32);
+}
+
+.home-advent-row.is-unkyoku-mid {
+  background: linear-gradient(90deg, rgba(132, 204, 22, 0.11) 0%, #252525 75%);
+}
+
+.home-advent-row.is-unkyoku-low {
+  background: linear-gradient(90deg, rgba(250, 204, 21, 0.11) 0%, #252525 75%);
+}
+
+.collection-char-card.is-excluded {
+  opacity: 0.62;
+}
+
+/* ステータスフィルタ「🌱 途中」ボタン選択色 */
+.collection-status-btn.is-partial.active {
+  background-color: #a3e635;
+  color: #000;
+  border-color: #bef264;
+}
+
+/* 入手区分タグ（H列：書庫・神獣など） */
+.collection-source-tag {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: #94a3b8;
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 4px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+/* =========================================================
+   制作中（ラック1〜98）カラー ＆ ステータスボタン
+   ========================================================= */
+   .advent-unkyoku-badge.tier-working,
+   .collection-luck-pill.tier-working {
+     background: rgba(56, 189, 248, 0.14);
+     border: 1px solid rgba(56, 189, 248, 0.45);
+     color: #7dd3fc;
+   }
+   
+   .collection-char-card.is-unkyoku-working,
+   .advent-quest-item.is-unkyoku-working {
+     background: linear-gradient(90deg, rgba(56, 189, 248, 0.09) 0%, #161b24 72%);
+     border-color: rgba(56, 189, 248, 0.28);
+   }
+   
+   .home-advent-row.is-unkyoku-working {
+     background: linear-gradient(90deg, rgba(56, 189, 248, 0.1) 0%, #252525 75%);
+   }
+   
+   .collection-status-btn.is-working.active {
+     background-color: #38bdf8;
+     color: #000;
+     border-color: #7dd3fc;
+   }
+
+   /* =========================================================
+   降臨運極状況：カードスリム化 ＆ 詳細モーダル
+   ========================================================= */
+.collection-char-card.is-clickable {
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.collection-char-card.is-clickable:hover {
+  transform: translateY(-1px);
+  background-color: #202938;
+  border-color: #4fc3f7;
+}
+
+.collection-char-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.collection-has-formation-dot {
+  font-size: 0.78rem;
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+/* モーダル内の枠別ラック進捗カード */
+.collection-modal-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.collection-modal-slot-card {
+  background-color: #161b24;
+  border: 1px solid #2b3547;
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.collection-modal-slot-card.is-max {
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.12) 0%, #161b24 100%);
+  border-color: rgba(74, 222, 128, 0.4);
+}
+
+.collection-modal-slot-card.is-working {
+  background: linear-gradient(180deg, rgba(56, 189, 248, 0.12) 0%, #161b24 100%);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+.collection-modal-slot-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.collection-modal-slot-name {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #94a3b8;
+}
+
+.collection-modal-slot-val {
+  font-family: monospace;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.collection-modal-slot-val.is-max {
+  color: #86efac;
+}
+
+.collection-modal-slot-val.is-working {
+  color: #7dd3fc;
+}
+
+.collection-progress-fill.is-working-bar {
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+}
+
+@media screen and (min-width: 769px) {
+  .collection-diff-grid {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .collection-diff-card {
+    flex: 1 1 136px;
+  }
+}

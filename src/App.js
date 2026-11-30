@@ -19,6 +19,7 @@ import AdventTab, {
   parseAdventHistorySheet,
   parseAdventCollectionSheet,
   findAdventCollectionInfo,
+  formatScheduleLuckBadge,
   getCurrentAdventDay,
   findMatchingFormations,
   getDifficultyClass,
@@ -320,49 +321,59 @@ export default function App() {
     [sheetData]
   );
 
-  // ホーム画面のページ一覧バッジ用：運極達成数サマリー
+  // ホーム画面のページ一覧バッジ用：運極達成枠数サマリー
   const collectionSummary = useMemo(() => {
     const rows = parseAdventCollectionRows(
       sheetData ? sheetData['降臨集め'] : null
     );
-    if (rows.length === 0) return { total: 0, unkyoku: 0 };
-    const unkyoku = rows.filter((r) => r.isUnkyoku).length;
-    return { total: rows.length, unkyoku };
+    if (rows.length === 0) return { totalFrames: 0, unkyokuFrames: 0 };
+    let totalFrames = 0;
+    let unkyokuFrames = 0;
+    rows.forEach((r) => {
+      totalFrames += r.maxCount;
+      unkyokuFrames += r.unkyokuCount;
+    });
+    return { totalFrames, unkyokuFrames };
   }, [sheetData]);
 
-  // ホーム画面用の「今日の絶級降臨（12:00〜翌11:59）」抽出（「降臨履歴」＋「降臨集め」連携）
-  const todayAdventData = useMemo(() => {
-    const historyRows = sheetData ? sheetData['降臨履歴'] : null;
-    const days = parseAdventHistorySheet(historyRows);
-    const { day, isLive } = getCurrentAdventDay(days);
-    if (!day) {
-      return {
-        day: null,
-        isLive: false,
-        quests: [],
-      };
-    }
-
-    const quests = (day.quests || []).map((q) => {
-      const colInfo = findAdventCollectionInfo(
-        q.name,
-        q.difficulty,
-        adventCollectionIndex
-      );
-      return {
-        ...q,
-        isUnkyoku: Boolean(colInfo && colInfo.isUnkyoku),
-        attr: colInfo ? colInfo.attr : '',
-        formations: findMatchingFormations(q.name, parsedFormations, q.difficulty),
-      };
-    });
-
+ // ホーム画面用の「今日の絶級降臨（12:00〜翌11:59）」抽出（「降臨履歴」＋「降臨集め」連携）
+ const todayAdventData = useMemo(() => {
+  const historyRows = sheetData ? sheetData['降臨履歴'] : null;
+  const days = parseAdventHistorySheet(historyRows);
+  const { day, isLive } = getCurrentAdventDay(days);
+  if (!day) {
     return {
-      day,
-      isLive,
-      quests,
+      day: null,
+      isLive: false,
+      quests: [],
     };
-  }, [sheetData, parsedFormations, adventCollectionIndex]);
+  }
+
+  const quests = (day.quests || []).map((q) => {
+    const colInfo = findAdventCollectionInfo(
+      q.name,
+      q.difficulty,
+      adventCollectionIndex
+    );
+    return {
+      ...q,
+      slots: colInfo ? colInfo.slots : [],
+      unkyokuCount: colInfo ? colInfo.unkyokuCount : 0,
+      maxCount: colInfo ? colInfo.maxCount : 1,
+      inProgressSlots: colInfo ? colInfo.inProgressSlots : [],
+      luckTier: colInfo ? colInfo.luckTier : 'none',
+      isComplete: Boolean(colInfo && colInfo.isComplete),
+      attr: colInfo ? colInfo.attr : '',
+      formations: findMatchingFormations(q.name, parsedFormations, q.difficulty),
+    };
+  });
+
+  return {
+    day,
+    isLive,
+    quests,
+  };
+}, [sheetData, parsedFormations, adventCollectionIndex]);
 
   // ホーム画面用のサマリー＆統合タイムライン（ToDo＋イベント）抽出
   const dashboardStats = useMemo(() => {
@@ -840,67 +851,91 @@ export default function App() {
                       <span className="home-advent-tap-hint">タップで一覧・履歴 →</span>
                     </div>
                     <div className="home-advent-list">
-                      {todayAdventData.quests.map((q) => (
-                        <div
-                          key={`${q.name}-${q.difficulty}`}
-                          className={`home-advent-row ${getDifficultyClass(
-                            q.difficulty
-                          )} ${q.isUnkyoku ? 'is-unkyoku' : ''}`}
-                        >
-                          <div className="home-advent-left">
-                            <span
-                              className={`advent-diff-badge ${getDifficultyClass(
-                                q.difficulty
-                              )}`}
-                            >
-                              {q.difficulty}
-                            </span>
-                            {q.attr && (
-                              <span
-                                className={`advent-attr-dot attr-dot-${q.attr}`}
-                                title={`${q.attr}属性`}
-                              />
-                            )}
-                            <span className="home-advent-name">{q.name}</span>
-                            {q.isUnkyoku && (
-                              <span
-                                className="advent-unkyoku-badge compact"
-                                title="運極済み"
-                              >
-                                🍀
-                              </span>
-                            )}
-                          </div>
+                      {todayAdventData.quests.map((q) => {
+                        const luckBadge = formatScheduleLuckBadge(
+                          q.unkyokuCount,
+                          q.maxCount,
+                          q.inProgressSlots,
+                          false
+                        );
+                        const tierClass =
+                          q.luckTier === 'complete'
+                            ? 'is-unkyoku'
+                            : q.luckTier === 'mid'
+                            ? 'is-unkyoku-mid'
+                            : q.luckTier === 'low'
+                            ? 'is-unkyoku-low'
+                            : q.luckTier === 'working'
+                            ? 'is-unkyoku-working'
+                            : '';
 
-                          <div className="home-advent-actions">
-                            {q.formations.length > 0 && (
-                              <button
-                                type="button"
-                                className="advent-formation-btn compact"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedHomeAdventQuest({
-                                    ...q,
-                                    dayLabel: todayAdventData.day.label,
-                                  });
-                                }}
+                        const luckTitle =
+                          q.slots && q.slots.length > 0
+                            ? `ラック: ${q.slots.map((v) => `${v}/99`).join(' / ')}`
+                            : `運極 ${q.unkyokuCount}/${q.maxCount}`;
+
+                        return (
+                          <div
+                            key={`${q.name}-${q.difficulty}`}
+                            className={`home-advent-row ${getDifficultyClass(
+                              q.difficulty
+                            )} ${tierClass}`}
+                          >
+                            <div className="home-advent-left">
+                              <span
+                                className={`advent-diff-badge ${getDifficultyClass(
+                                  q.difficulty
+                                )}`}
                               >
-                                📋 編成
-                              </button>
-                            )}
-                            <a
-                              href={buildGameWithQuestSearchUrl(q.name, q.difficulty)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="home-advent-guide-link"
-                              onClick={(e) => e.stopPropagation()}
-                              title="クエストを検索（GameWith / モンスト攻略）"
-                            >
-                              攻略 ↗
-                            </a>
+                                {q.difficulty}
+                              </span>
+                              {q.attr && (
+                                <span
+                                  className={`advent-attr-dot attr-dot-${q.attr}`}
+                                  title={`${q.attr}属性`}
+                                />
+                              )}
+                              <span className="home-advent-name">{q.name}</span>
+                              {luckBadge && (
+                                <span
+                                  className={`advent-unkyoku-badge compact tier-${q.luckTier}`}
+                                  title={luckTitle}
+                                >
+                                  {luckBadge}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="home-advent-actions">
+                              {q.formations.length > 0 && (
+                                <button
+                                  type="button"
+                                  className="advent-formation-btn compact"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedHomeAdventQuest({
+                                      ...q,
+                                      dayLabel: todayAdventData.day.label,
+                                    });
+                                  }}
+                                >
+                                  📋 編成
+                                </button>
+                              )}
+                              <a
+                                href={buildGameWithQuestSearchUrl(q.name, q.difficulty)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="home-advent-guide-link"
+                                onClick={(e) => e.stopPropagation()}
+                                title="クエストを検索（GameWith / モンスト攻略）"
+                              >
+                                攻略 ↗
+                              </a>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </>
                 ) : (
@@ -950,9 +985,10 @@ export default function App() {
                         </span>
                       )}
                       {item.id === '降臨運極状況' &&
-                        collectionSummary.total > 0 && (
+                        collectionSummary.totalFrames > 0 && (
                           <span className="home-nav-badge collection-nav-badge">
-                            🍀 {collectionSummary.unkyoku} / {collectionSummary.total}
+                            🍀 {collectionSummary.unkyokuFrames} /{' '}
+                            {collectionSummary.totalFrames} 枠
                           </span>
                         )}
                       <span className="home-nav-arrow">→</span>

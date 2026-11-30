@@ -55,13 +55,135 @@ export const buildGameWithQuestSearchUrl = (questName, difficulty = '') => {
   return `https://www.google.com/search?q=${encodeURIComponent(keywords)}`;
 };
 
-// チェックボックス値の真偽判定
-const isCheckedValue = (val) => {
-  return (
-    val === true ||
-    val === 1 ||
-    String(val || '').trim().toUpperCase() === 'TRUE'
+// ラックセル値を 0〜99 の数値に正規化（旧チェックボックスの TRUE 互換付き）
+export const parseLuckNumber = (val) => {
+  if (val === null || val === undefined || val === '') return 0;
+  if (val === true) return 99;
+  const str = String(val).trim().toUpperCase();
+  if (!str || str === 'FALSE') return 0;
+  if (str === 'TRUE' || str === '○' || str === '済' || str === '運極') return 99;
+  const num = Number(str);
+  if (!isNaN(num)) {
+    return Math.max(0, Math.min(99, Math.floor(num)));
+  }
+  return 0;
+};
+
+// 運極の進捗段階を返す（complete:緑 / mid:黄緑 / low:黄 / working:水色(制作中) / none:未 / excluded:対象外）
+export const getLuckTier = (unkyokuCount, maxCount, hasInProgress = false) => {
+  if (maxCount <= 0) return 'excluded';
+  if (unkyokuCount >= maxCount) return 'complete';
+  if (unkyokuCount <= 0) {
+    return hasInProgress ? 'working' : 'none';
+  }
+  if (maxCount >= 3 && unkyokuCount === 1) return 'low';
+  return 'mid';
+};
+
+// スケジュール・ホーム・モーダル用の運極＆途中ラックバッジ表記を生成
+export const formatScheduleLuckBadge = (
+  unkyokuCount,
+  maxCount,
+  inProgressSlots = [],
+  isModal = false
+) => {
+  if (maxCount <= 0) return null;
+
+  const hasWorking = Array.isArray(inProgressSlots) && inProgressSlots.length > 0;
+  if (unkyokuCount <= 0 && !hasWorking) return null;
+
+  const isComplete = unkyokuCount >= maxCount;
+  const workingText = hasWorking ? `${inProgressSlots.join('・')}/99` : '';
+
+  if (maxCount === 1) {
+    if (isComplete) {
+      return isModal ? '🍀 運極済 (99)' : '🍀';
+    }
+    return isModal ? `🔨 制作中 ${workingText}` : workingText;
+  }
+
+  if (isComplete) {
+    return isModal
+      ? `🍀 運極済 (${unkyokuCount}/${maxCount})`
+      : `🍀 ${unkyokuCount}/${maxCount}`;
+  }
+
+  if (unkyokuCount > 0) {
+    if (hasWorking) {
+      return isModal
+        ? `🍀 運極 ${unkyokuCount}/${maxCount} (制作中 ${workingText})`
+        : `🍀 ${unkyokuCount}/${maxCount} (${Math.max(...inProgressSlots)})`;
+    }
+    return isModal
+      ? `🍀 運極 ${unkyokuCount}/${maxCount}`
+      : `🍀 ${unkyokuCount}/${maxCount}`;
+  }
+
+  // 運極0体かつ制作中ラックあり（例: 45/99 (0/2)）
+  return isModal
+    ? `🔨 制作中 ${workingText} (0/${maxCount})`
+    : `${workingText} (0/${maxCount})`;
+};
+
+// 1行分の「降臨集め」データを新9列・旧5列どちらにも対応して正規化
+export const normalizeCollectionRow = (row) => {
+  if (!row) return null;
+
+  const isNewFormat = row.length >= 6;
+  let rawSlots = [];
+  let maxCount = 1;
+  let source = '';
+
+  if (isNewFormat) {
+    rawSlots = [
+      parseLuckNumber(row[4]),
+      parseLuckNumber(row[5]),
+      parseLuckNumber(row[6]),
+    ];
+    source = row[7] !== null && row[7] !== undefined ? String(row[7]).trim() : '';
+
+    const rawMax = row[8];
+    if (
+      rawMax !== null &&
+      rawMax !== undefined &&
+      String(rawMax).trim() !== '' &&
+      !isNaN(Number(rawMax))
+    ) {
+      maxCount = Math.max(0, Math.min(3, Math.floor(Number(rawMax))));
+    } else {
+      const nonZeroLen = rawSlots.filter((v) => v > 0).length;
+      maxCount = Math.max(1, nonZeroLen);
+    }
+  } else {
+    rawSlots = [parseLuckNumber(row[4])];
+    maxCount = 1;
+    source = '';
+  }
+
+  const slots = maxCount === 0 ? [] : rawSlots.slice(0, maxCount);
+  const unkyokuCount = slots.filter((v) => v >= 99).length;
+  const inProgressSlots = slots.filter((v) => v > 0 && v < 99);
+  const maxInProgressLuck =
+    inProgressSlots.length > 0 ? Math.max(...inProgressSlots) : 0;
+  const totalLuckSum = slots.reduce((sum, v) => sum + v, 0);
+  const luckTier = getLuckTier(
+    unkyokuCount,
+    maxCount,
+    inProgressSlots.length > 0
   );
+
+  return {
+    slots,
+    unkyokuCount,
+    maxCount,
+    inProgressSlots,
+    maxInProgressLuck,
+    totalLuckSum,
+    source,
+    luckTier,
+    isComplete: luckTier === 'complete',
+    isAnyUnkyoku: unkyokuCount > 0,
+  };
 };
 
 // シートの日時セル（ISO文字列 or yyyy/MM/dd HH:mm）をDateへ変換
@@ -129,7 +251,7 @@ const normalizeQuestToken = (str) => {
     .trim();
 };
 
-// 「降臨集め」シート（[No., 属性, 難易度, キャラ名, 運極]）を高速照合用インデックスに変換
+// 「降臨集め」シートを高速照合用インデックスに変換
 export function parseAdventCollectionSheet(rows) {
   const byDiffAndName = new Map();
   const byZetsukyuName = new Map();
@@ -141,7 +263,15 @@ export function parseAdventCollectionSheet(rows) {
 
   const upsert = (map, key, entry) => {
     const prev = map.get(key);
-    if (!prev || (!prev.isUnkyoku && entry.isUnkyoku)) {
+    if (
+      !prev ||
+      entry.unkyokuCount > prev.unkyokuCount ||
+      (entry.unkyokuCount === prev.unkyokuCount &&
+        entry.totalLuckSum > prev.totalLuckSum) ||
+      (entry.unkyokuCount === prev.unkyokuCount &&
+        entry.totalLuckSum === prev.totalLuckSum &&
+        entry.maxCount > prev.maxCount)
+    ) {
       map.set(key, entry);
     }
   };
@@ -156,15 +286,21 @@ export function parseAdventCollectionSheet(rows) {
     const attr = VALID_ATTRS.includes(rawAttr) ? rawAttr : '';
     const difficulty = String(row[2] || '').trim();
     const name = String(row[3] || '').trim();
-    const isUnkyoku = isCheckedValue(row[4]);
 
     if (!name) continue;
 
     const nameKey = normalizeQuestToken(stripQuestDecoration(name));
     if (!nameKey) continue;
 
+    const luck = normalizeCollectionRow(row);
     const diffKey = normalizeQuestToken(difficulty);
-    const entry = { no, attr, difficulty, name, isUnkyoku };
+    const entry = {
+      no,
+      attr,
+      difficulty,
+      name,
+      ...luck,
+    };
 
     if (diffKey) {
       upsert(byDiffAndName, `${diffKey}__${nameKey}`, entry);
@@ -178,7 +314,7 @@ export function parseAdventCollectionSheet(rows) {
   return { byDiffAndName, byZetsukyuName, byAnyName };
 }
 
-// 降臨クエスト名・難易度から「降臨集め」シートの登録情報（運極状態・属性等）を引く
+// 降臨クエスト名・難易度から「降臨集め」シートの登録情報（運極進捗・ラック・属性等）を引く
 export function findAdventCollectionInfo(bossName, difficulty, collectionIndex) {
   if (!bossName || !collectionIndex) return null;
   const nameKey = normalizeQuestToken(stripQuestDecoration(bossName));
@@ -279,7 +415,6 @@ export function findMatchingFormations(bossName, parsedFormations, difficulty = 
     const categoryStr = String(q.category || '');
     const rawQuestName = String(q.questName || '');
 
-    // 1. 星墓・天魔・禁忌など、絶級降臨以外のカテゴリ・クエスト名を除外
     if (EXCLUDED_FORMATION_CATEGORIES.some((kw) => categoryStr.includes(kw))) {
       return false;
     }
@@ -287,7 +422,6 @@ export function findMatchingFormations(bossName, parsedFormations, difficulty = 
       return false;
     }
 
-    // 2. 編成カテゴリに別の絶級難易度名が明記されている場合は除外
     if (difficulty) {
       const catDiff = ZETSUKYU_DIFFS.find((d) => categoryStr.includes(d));
       if (catDiff && catDiff !== difficulty) {
@@ -295,7 +429,6 @@ export function findMatchingFormations(bossName, parsedFormations, difficulty = 
       }
     }
 
-    // 3. クエスト名を厳格照合（完全一致 or スペース区切りトークン一致のみ許可）
     const cleanedQuest = stripQuestDecoration(rawQuestName);
     const fullQuestKey = normalizeQuestToken(cleanedQuest);
     if (!fullQuestKey) return false;
@@ -334,7 +467,7 @@ export function getCurrentAdventDay(days, nowMs = Date.now()) {
   return { day: days[days.length - 1], isLive: false };
 }
 
-// 降臨クエストの編成確認モーダル（ホーム画面・降臨タブ共通）
+// 降臨クエストの編成確認モーダル（ホーム画面・降臨タブ・降臨運極状況タブ共通）
 export function QuestFormationModal({ questInfo, onClose, onJumpToFormation }) {
   useEffect(() => {
     if (!questInfo) return;
@@ -351,11 +484,20 @@ export function QuestFormationModal({ questInfo, onClose, onJumpToFormation }) {
     name,
     difficulty,
     dayLabel,
-    isUnkyoku = false,
+    unkyokuCount = 0,
+    maxCount = 1,
+    inProgressSlots = [],
+    luckTier = 'none',
     attr = '',
     formations = [],
   } = questInfo;
   const gameWithSearchUrl = buildGameWithQuestSearchUrl(name, difficulty);
+  const modalLuckBadge = formatScheduleLuckBadge(
+    unkyokuCount,
+    maxCount,
+    inProgressSlots,
+    true
+  );
 
   return (
     <div className="char-modal-overlay" onClick={onClose}>
@@ -367,8 +509,12 @@ export function QuestFormationModal({ questInfo, onClose, onJumpToFormation }) {
             </span>
             {attr && <span className={`attr attr-${attr}`}>{attr}</span>}
             <h3 className="char-modal-title">{name}</h3>
-            {isUnkyoku && (
-              <span className="advent-unkyoku-badge modal-badge">🍀 運極済</span>
+            {modalLuckBadge && (
+              <span
+                className={`advent-unkyoku-badge modal-badge tier-${luckTier}`}
+              >
+                {modalLuckBadge}
+              </span>
             )}
           </div>
           <button
@@ -556,7 +702,6 @@ export default function AdventTab({
     [parsedDays, nowMs]
   );
 
-  // 「開催中・今後の予定（昇順）」と「過去の降臨履歴（新しい順）」に分けて整理
   const { upcomingDays, pastDays } = useMemo(() => {
     const qLower = searchTerm.trim().toLowerCase();
     const upcoming = [];
@@ -581,7 +726,12 @@ export default function AdventTab({
           );
           return {
             ...q,
-            isUnkyoku: Boolean(colInfo && colInfo.isUnkyoku),
+            slots: colInfo ? colInfo.slots : [],
+            unkyokuCount: colInfo ? colInfo.unkyokuCount : 0,
+            maxCount: colInfo ? colInfo.maxCount : 1,
+            inProgressSlots: colInfo ? colInfo.inProgressSlots : [],
+            luckTier: colInfo ? colInfo.luckTier : 'none',
+            isComplete: Boolean(colInfo && colInfo.isComplete),
             attr: colInfo ? colInfo.attr : '',
             formations: findMatchingFormations(
               q.name,
@@ -597,7 +747,7 @@ export default function AdventTab({
           if (onlyWithFormation && q.formations.length === 0) {
             return false;
           }
-          if (onlyUnfinished && q.isUnkyoku) {
+          if (onlyUnfinished && q.isComplete) {
             return false;
           }
           if (
@@ -688,12 +838,34 @@ export default function AdventTab({
         {day.quests.map((q) => {
           const hasFormation = q.formations.length > 0;
           const searchUrl = buildGameWithQuestSearchUrl(q.name, q.difficulty);
+          const luckBadge = formatScheduleLuckBadge(
+            q.unkyokuCount,
+            q.maxCount,
+            q.inProgressSlots,
+            false
+          );
+          const tierClass =
+            q.luckTier === 'complete'
+              ? 'is-unkyoku'
+              : q.luckTier === 'mid'
+              ? 'is-unkyoku-mid'
+              : q.luckTier === 'low'
+              ? 'is-unkyoku-low'
+              : q.luckTier === 'working'
+              ? 'is-unkyoku-working'
+              : '';
+
+          const luckTitle =
+            q.slots && q.slots.length > 0
+              ? `ラック: ${q.slots.map((v) => `${v}/99`).join(' / ')}`
+              : `運極 ${q.unkyokuCount}/${q.maxCount}`;
+
           return (
             <div
               key={`${day.dateKey}-${q.name}-${q.difficulty}`}
               className={`advent-quest-item ${getDifficultyClass(q.difficulty)} ${
                 hasFormation ? 'has-formation' : ''
-              } ${q.isUnkyoku ? 'is-unkyoku' : ''}`}
+              } ${tierClass}`}
             >
               <div className="advent-quest-main">
                 <span
@@ -717,9 +889,12 @@ export default function AdventTab({
                   <span className="advent-quest-name">{q.name}</span>
                   <span className="advent-ext-icon">↗</span>
                 </a>
-                {q.isUnkyoku && (
-                  <span className="advent-unkyoku-badge" title="運極済み">
-                    🍀
+                {luckBadge && (
+                  <span
+                    className={`advent-unkyoku-badge tier-${q.luckTier}`}
+                    title={luckTitle}
+                  >
+                    {luckBadge}
                   </span>
                 )}
               </div>
@@ -758,7 +933,7 @@ export default function AdventTab({
         <div>
           <h2 className="advent-title">⚔️ 絶級 降臨スケジュール</h2>
           <p className="advent-subtitle">
-            滅絶・黎絶・轟絶・爆絶（12:00〜翌11:59枠）／運極済みは 🍀 表示・攻略はGameWith検索
+            滅絶・黎絶・轟絶・爆絶（12:00〜翌11:59枠）／運極・途中ラック表示・攻略はGameWith検索
           </p>
         </div>
         <div className="advent-header-meta">
@@ -809,7 +984,7 @@ export default function AdventTab({
               checked={onlyUnfinished}
               onChange={(e) => setOnlyUnfinished(e.target.checked)}
             />
-            🍀 未運極のみ表示
+            🍀 未コンプのみ表示（途中含む）
           </label>
           <label className="daily-checkbox-label">
             <input

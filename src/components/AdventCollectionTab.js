@@ -1,37 +1,46 @@
-import React, { useState, useMemo } from 'react';
-import { parseFormationQuests } from './FormationTab';
+import React, { useState, useMemo, useEffect } from 'react';
+import {
+  parseFormationQuests,
+  detectFallbackAttr,
+} from './FormationTab';
 import {
   findMatchingFormations,
-  QuestFormationModal,
+  normalizeCollectionRow,
+  formatScheduleLuckBadge,
+  buildGameWithQuestSearchUrl,
 } from './AdventTab';
 
 const VALID_ATTRS = ['火', '水', '木', '光', '闇'];
-const ZETSUKYU_DIFFS = ['滅絶', '黎絶', '轟絶', '爆絶', '爆絶EX', '超絶', '超絶・廻','超絶EX' ];
-
-// 難易度の表示優先順（シートに他の難易度があっても末尾に自動追加）
-const DIFF_ORDER = [
+const ZETSUKYU_DIFFS = [
   '滅絶',
   '黎絶',
   '轟絶',
   '爆絶',
   '超絶',
   '超絶・廻',
-  '超究極',
-  '激究極',
-  '究極',
-  '極',
-  'EX',
+  '超絶EX',
+  '爆絶EX',
 ];
 
-const isCheckedValue = (val) => {
-  return (
-    val === true ||
-    val === 1 ||
-    String(val || '').trim().toUpperCase() === 'TRUE' ||
-    String(val || '').trim() === '○' ||
-    String(val || '').trim() === '済'
-  );
-};
+// 難易度の表示優先順
+const DIFF_ORDER = [
+  '滅絶',
+  '黎絶',
+  '轟絶',
+  '爆絶',
+  '爆絶EX',
+  '超絶',
+  '超絶・廻',
+  '超絶EX',
+  '超究極',
+  '超究極・封',
+  '激究極',
+  '究極',
+  '☆5制限',
+  '神獣',
+  '真・その他',
+  'その他',
+];
 
 const getDiffRank = (diff) => {
   const idx = DIFF_ORDER.indexOf(diff);
@@ -51,13 +60,35 @@ const getCollectionDiffClass = (diff) => {
   return 'diff-other';
 };
 
-// GameWithのキャラ・攻略検索URLを生成
-const buildCollectionSearchUrl = (charName, difficulty) => {
-  const keywords = ['モンスト', charName, difficulty, 'gamewith']
-    .map((s) => String(s || '').trim())
-    .filter(Boolean)
-    .join(' ');
-  return `https://www.google.com/search?q=${encodeURIComponent(keywords)}`;
+// 一覧カード用のコンパクトな運極・ラックラベル（キャラ名が切れない長さにする）
+const formatCompactLuckLabel = (item) => {
+  if (item.maxCount <= 0) return '対象外';
+
+  const working = item.inProgressSlots || [];
+  const hasWorking = working.length > 0;
+
+  // 1体枠
+  if (item.maxCount === 1) {
+    if (item.unkyokuCount >= 1) return '🍀 運極';
+    if (hasWorking) return `${working[0]}/99`;
+    return '未';
+  }
+
+  // 2〜3体枠：運極0体
+  if (item.unkyokuCount === 0) {
+    if (hasWorking) {
+      const nums =
+        working.length === 1 ? `${working[0]}/99` : working.join('・');
+      return `${nums} (0/${item.maxCount})`;
+    }
+    return `未 0/${item.maxCount}`;
+  }
+
+  // 2〜3体枠：1体以上運極済み
+  if (hasWorking && item.unkyokuCount < item.maxCount) {
+    return `🍀 ${item.unkyokuCount}/${item.maxCount} (${Math.max(...working)})`;
+  }
+  return `🍀 ${item.unkyokuCount}/${item.maxCount}`;
 };
 
 // カンマ区切りOR検索・スペース区切りAND検索に対応
@@ -78,7 +109,7 @@ const matchesQuery = (haystack, rawQuery) => {
   });
 };
 
-// 「降臨集め」シート（[No., 属性, 難易度, キャラ名, 運極]）を配列に変換（App.jsのサマリー表示でも利用）
+// 「降臨集め」シートを配列に変換（App.jsのサマリー表示でも利用）
 export function parseAdventCollectionRows(rows) {
   if (!Array.isArray(rows) || rows.length <= 1) return [];
 
@@ -94,9 +125,10 @@ export function parseAdventCollectionRows(rows) {
     const attr = VALID_ATTRS.includes(rawAttr) ? rawAttr : '';
     const difficulty = String(row[2] || '').trim() || 'その他';
     const name = String(row[3] || '').trim();
-    const isUnkyoku = isCheckedValue(row[4]);
 
     if (!name) continue;
+
+    const luck = normalizeCollectionRow(row);
 
     list.push({
       id: `${rawNo || i}-${difficulty}-${name}-${i}`,
@@ -106,11 +138,296 @@ export function parseAdventCollectionRows(rows) {
       attr,
       difficulty,
       name,
-      isUnkyoku,
+      ...luck,
     });
   }
 
   return list;
+}
+
+// 降臨キャラ詳細モーダル（「キャラ」ページ・スケジュールモーダルと統一感のあるUI）
+function CollectionDetailModal({
+  item,
+  formations = [],
+  onClose,
+  onJumpToFormation,
+}) {
+  useEffect(() => {
+    if (!item) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [item, onClose]);
+
+  if (!item) return null;
+
+  const diffClass = getCollectionDiffClass(item.difficulty);
+  const searchUrl = buildGameWithQuestSearchUrl(item.name, item.difficulty);
+  const modalLuckBadge = formatScheduleLuckBadge(
+    item.unkyokuCount,
+    item.maxCount,
+    item.inProgressSlots,
+    true
+  );
+
+  // 枠ごとのラベル（1体目 / 2体目 / 3体目）
+  const slotLabels = ['1体目', '2体目', '3体目'];
+
+  return (
+    <div className="char-modal-overlay" onClick={onClose}>
+      <div
+        className="char-modal collection-detail-modal"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* ヘッダー */}
+        <div className="char-modal-header">
+          <div className="char-modal-title-group">
+            {item.no && <span className="char-modal-no">No.{item.no}</span>}
+            {item.attr && (
+              <span className={`attr attr-${item.attr}`}>{item.attr}</span>
+            )}
+            <span className={`advent-diff-badge ${diffClass}`}>
+              {item.difficulty}
+            </span>
+            <h3 className="char-modal-title">{item.name}</h3>
+            {modalLuckBadge && (
+              <span
+                className={`advent-unkyoku-badge modal-badge tier-${item.luckTier}`}
+              >
+                {modalLuckBadge}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            className="sch-modal-close-x"
+            onClick={onClose}
+            aria-label="閉じる"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* メタ情報＆GameWith検索ボタン */}
+        <div className="char-modal-meta-bar">
+          <div className="char-modal-meta-tags">
+            {item.source && (
+              <span className="char-meta-pill">📦 入手: {item.source}</span>
+            )}
+            {item.maxCount > 0 ? (
+              <span
+                className={`char-meta-pill ${
+                  item.unkyokuCount >= item.maxCount ? 'is-owned' : ''
+                }`}
+              >
+                🍀 運極達成: {item.unkyokuCount} / {item.maxCount} 枠
+              </span>
+            ) : (
+              <span className="char-meta-pill">運極カウント対象外</span>
+            )}
+          </div>
+
+          <a
+            href={searchUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="char-perf-search-btn"
+          >
+            🔎 クエストを検索（GameWith / モンスト攻略） ↗
+          </a>
+        </div>
+
+        {/* ボディ */}
+        <div className="char-modal-body">
+          {/* 1. 枠別ラック進捗 */}
+          <div className="char-modal-section">
+            <h4 className="char-modal-section-title">
+              🍀 運極・ラック進捗（枠別）
+            </h4>
+
+            {item.maxCount <= 0 ? (
+              <div className="char-modal-empty">
+                このキャラは運極枠のカウント対象外（最大枠数 0）に設定されています。
+              </div>
+            ) : (
+              <div className="collection-modal-slots">
+                {item.slots.map((luckVal, idx) => {
+                  const isMax = luckVal >= 99;
+                  const isWorking = luckVal > 0 && luckVal < 99;
+                  const pct = Math.min(100, Math.round((luckVal / 99) * 100));
+                  return (
+                    <div
+                      key={idx}
+                      className={`collection-modal-slot-card ${
+                        isMax ? 'is-max' : isWorking ? 'is-working' : ''
+                      }`}
+                    >
+                      <div className="collection-modal-slot-top">
+                        <span className="collection-modal-slot-name">
+                          {item.maxCount === 1
+                            ? '運極枠'
+                            : slotLabels[idx] || `${idx + 1}体目`}
+                        </span>
+                        <span
+                          className={`collection-modal-slot-val ${
+                            isMax ? 'is-max' : isWorking ? 'is-working' : ''
+                          }`}
+                        >
+                          {isMax
+                            ? '🍀 99（運極）'
+                            : isWorking
+                            ? `${luckVal} / 99（あと ${99 - luckVal}）`
+                            : '0 / 99（未着手）'}
+                        </span>
+                      </div>
+                      <div className="collection-progress-track thin">
+                        <div
+                          className={`collection-progress-fill ${
+                            isMax
+                              ? 'is-overall'
+                              : isWorking
+                              ? 'is-working-bar'
+                              : ''
+                          }`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 2. 登録済みの編成 */}
+          <div className="char-modal-section">
+            <h4 className="char-modal-section-title">
+              ⚔️ 登録済みの周回・攻略編成（{formations.length} 件）
+            </h4>
+
+            {formations.length === 0 ? (
+              <div className="char-modal-empty">
+                「編成」シートにこのクエストの登録はまだありません。
+              </div>
+            ) : (
+              <div className="advent-modal-formations">
+                {formations.map((quest) => {
+                  const cardAttr =
+                    quest.attr || detectFallbackAttr(quest.questName, quest.slots);
+                  return (
+                    <div
+                      key={quest.id}
+                      className={`quest-card quest-attr-${cardAttr}`}
+                      style={!quest.isVisible ? { opacity: 0.7 } : {}}
+                    >
+                      <div className="quest-card-header">
+                        <div className="quest-title-group">
+                          <span className="quest-category-badge">
+                            {quest.category}
+                          </span>
+                          <h4 className="quest-name">
+                            {quest.questName}
+                            {!quest.isVisible && (
+                              <span className="char-hidden-tag"> (非表示)</span>
+                            )}
+                          </h4>
+                        </div>
+                        <div className="quest-meta-group">
+                          {quest.guardian && (
+                            <span className="guardian-badge">
+                              守護獣: {quest.guardian}
+                            </span>
+                          )}
+                          {quest.updatedAt && (
+                            <span className="quest-date">{quest.updatedAt}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="quest-slots">
+                        {quest.slots.map((slot, idx) => (
+                          <div key={idx} className="slot-row">
+                            <div className="slot-left">
+                              <span className="slot-number">{slot.slotLabel}</span>
+                              <span
+                                className={`slot-account ${
+                                  slot.account ? 'active' : 'empty'
+                                }`}
+                              >
+                                {slot.account || '-'}
+                              </span>
+                              <span className="slot-char-name">
+                                {slot.charName || (
+                                  <span style={{ color: '#555' }}>未設定</span>
+                                )}
+                              </span>
+                            </div>
+
+                            <div className="slot-right">
+                              {slot.fruits && (
+                                <div className="slot-tag fruits-tag">
+                                  <span className="tag-label">実</span>
+                                  {slot.fruits}
+                                </div>
+                              )}
+                              {slot.crest && (
+                                <div className="slot-tag crest-tag">
+                                  <span className="tag-label">紋章</span>
+                                  {slot.crest}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {quest.notes.length > 0 && (
+                        <div className="quest-note">
+                          <span className="note-icon">📝</span>
+                          <div className="note-lines">
+                            {quest.notes.map((line, nIdx) => (
+                              <div key={nIdx}>{line}</div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* フッター */}
+        <div className="sch-modal-footer sch-modal-footer-split">
+          <div className="sch-modal-footer-left">
+            {onJumpToFormation && formations.length > 0 && (
+              <button
+                type="button"
+                className="sch-btn"
+                onClick={() => {
+                  onClose();
+                  onJumpToFormation();
+                }}
+              >
+                ⚔️ 編成タブを開く
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className="sch-modal-close-btn"
+            onClick={onClose}
+          >
+            閉じる
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function AdventCollectionTab({
@@ -119,12 +436,13 @@ export default function AdventCollectionTab({
   onJumpToFormation,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('すべて'); // すべて | 運極済 | 未運極
+  const [statusFilter, setStatusFilter] = useState('すべて'); // すべて | コンプ済 | 複数途中 | ラック上げ中 | 未着手 | 未コンプ
+  const [selectedSource, setSelectedSource] = useState('すべて');
   const [selectedAttr, setSelectedAttr] = useState('すべて');
   const [selectedDiff, setSelectedDiff] = useState('すべて');
-  const [sortMode, setSortMode] = useState('no-asc'); // no-asc | no-desc | diff | unfinished-first
+  const [sortMode, setSortMode] = useState('no-asc'); // no-asc | no-desc | diff | luck-desc | partial-first | unfinished-first
   const [visibleCount, setVisibleCount] = useState(200);
-  const [selectedQuestModal, setSelectedQuestModal] = useState(null);
+  const [selectedDetailItem, setSelectedDetailItem] = useState(null);
 
   const items = useMemo(() => parseAdventCollectionRows(data), [data]);
 
@@ -133,38 +451,69 @@ export default function AdventCollectionTab({
     [formationData]
   );
 
-  // 全体・絶級・難易度別の達成率集計
+  // 全体・絶級・難易度別の達成率集計（枠数ベース）＋ 入手区分一覧
   const stats = useMemo(() => {
-    const total = items.length;
-    let unkyoku = 0;
-    let zetsukyuTotal = 0;
-    let zetsukyuUnkyoku = 0;
+    let totalChars = items.length;
+    let totalFrames = 0;
+    let unkyokuFrames = 0;
+    let partialChars = 0;
+    let workingChars = 0;
+
+    let zetsukyuChars = 0;
+    let zetsukyuTotalFrames = 0;
+    let zetsukyuUnkyokuFrames = 0;
+
     const diffMap = new Map();
+    const sourceCountMap = new Map();
+    let hasBlankSource = false;
 
     items.forEach((item) => {
-      if (item.isUnkyoku) unkyoku++;
+      totalFrames += item.maxCount;
+      unkyokuFrames += item.unkyokuCount;
+
+      if (item.luckTier === 'mid' || item.luckTier === 'low') {
+        partialChars++;
+      }
+      if (item.inProgressSlots && item.inProgressSlots.length > 0) {
+        workingChars++;
+      }
 
       if (ZETSUKYU_DIFFS.includes(item.difficulty)) {
-        zetsukyuTotal++;
-        if (item.isUnkyoku) zetsukyuUnkyoku++;
+        zetsukyuChars++;
+        zetsukyuTotalFrames += item.maxCount;
+        zetsukyuUnkyokuFrames += item.unkyokuCount;
       }
 
       if (!diffMap.has(item.difficulty)) {
         diffMap.set(item.difficulty, {
           difficulty: item.difficulty,
-          total: 0,
-          unkyoku: 0,
+          chars: 0,
+          totalFrames: 0,
+          unkyokuFrames: 0,
         });
       }
       const entry = diffMap.get(item.difficulty);
-      entry.total++;
-      if (item.isUnkyoku) entry.unkyoku++;
+      entry.chars++;
+      entry.totalFrames += item.maxCount;
+      entry.unkyokuFrames += item.unkyokuCount;
+
+      if (item.source) {
+        sourceCountMap.set(
+          item.source,
+          (sourceCountMap.get(item.source) || 0) + 1
+        );
+      } else {
+        hasBlankSource = true;
+      }
     });
 
     const diffList = Array.from(diffMap.values())
       .map((d) => ({
         ...d,
-        rate: d.total > 0 ? Math.round((d.unkyoku / d.total) * 1000) / 10 : 0,
+        rate:
+          d.totalFrames > 0
+            ? Math.round((d.unkyokuFrames / d.totalFrames) * 1000) / 10
+            : 0,
       }))
       .sort((a, b) => {
         const ra = getDiffRank(a.difficulty);
@@ -173,33 +522,80 @@ export default function AdventCollectionTab({
         return a.difficulty.localeCompare(b.difficulty, 'ja');
       });
 
+    const sourceList = Array.from(sourceCountMap.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([name]) => name);
+    if (hasBlankSource && sourceList.length > 0) {
+      sourceList.push('未記入');
+    }
+
     return {
-      total,
-      unkyoku,
-      remaining: total - unkyoku,
-      rate: total > 0 ? Math.round((unkyoku / total) * 1000) / 10 : 0,
-      zetsukyuTotal,
-      zetsukyuUnkyoku,
+      totalChars,
+      totalFrames,
+      unkyokuFrames,
+      remainingFrames: totalFrames - unkyokuFrames,
+      partialChars,
+      workingChars,
+      rate:
+        totalFrames > 0
+          ? Math.round((unkyokuFrames / totalFrames) * 1000) / 10
+          : 0,
+      zetsukyuChars,
+      zetsukyuTotalFrames,
+      zetsukyuUnkyokuFrames,
       zetsukyuRate:
-        zetsukyuTotal > 0
-          ? Math.round((zetsukyuUnkyoku / zetsukyuTotal) * 1000) / 10
+        zetsukyuTotalFrames > 0
+          ? Math.round((zetsukyuUnkyokuFrames / zetsukyuTotalFrames) * 1000) / 10
           : 0,
       diffList,
+      sourceList,
     };
   }, [items]);
 
   // フィルタ＆ソート適用
   const filteredItems = useMemo(() => {
     const filtered = items.filter((item) => {
-      if (statusFilter === '運極済' && !item.isUnkyoku) return false;
-      if (statusFilter === '未運極' && item.isUnkyoku) return false;
+      if (statusFilter === 'コンプ済' && item.luckTier !== 'complete') {
+        return false;
+      }
+      if (
+        statusFilter === '複数途中' &&
+        item.luckTier !== 'mid' &&
+        item.luckTier !== 'low'
+      ) {
+        return false;
+      }
+      if (
+        statusFilter === 'ラック上げ中' &&
+        (!item.inProgressSlots || item.inProgressSlots.length === 0)
+      ) {
+        return false;
+      }
+      if (statusFilter === '未着手' && item.luckTier !== 'none') {
+        return false;
+      }
+      if (
+        statusFilter === '未コンプ' &&
+        (item.luckTier === 'complete' || item.luckTier === 'excluded')
+      ) {
+        return false;
+      }
+
+      if (selectedSource !== 'すべて') {
+        if (selectedSource === '未記入') {
+          if (item.source !== '') return false;
+        } else if (item.source !== selectedSource) {
+          return false;
+        }
+      }
+
       if (selectedAttr !== 'すべて' && item.attr !== selectedAttr) return false;
       if (selectedDiff !== 'すべて' && item.difficulty !== selectedDiff) {
         return false;
       }
 
       if (searchTerm.trim() !== '') {
-        const haystack = `${item.no} ${item.name} ${item.difficulty} ${item.attr}`;
+        const haystack = `${item.no} ${item.name} ${item.difficulty} ${item.attr} ${item.source}`;
         if (!matchesQuery(haystack, searchTerm)) return false;
       }
       return true;
@@ -213,6 +609,15 @@ export default function AdventCollectionTab({
       return a.rowIndex - b.rowIndex;
     };
 
+    const tierPriorityUnfinished = {
+      mid: 0,
+      low: 1,
+      working: 2,
+      none: 3,
+      complete: 4,
+      excluded: 5,
+    };
+
     const sorted = [...filtered].sort((a, b) => {
       if (sortMode === 'no-desc') {
         return compareNoAsc(b, a);
@@ -223,8 +628,31 @@ export default function AdventCollectionTab({
         if (ra !== rb) return ra - rb;
         return compareNoAsc(a, b);
       }
+      if (sortMode === 'luck-desc') {
+        const aDone = a.luckTier === 'complete' || a.luckTier === 'excluded' ? 1 : 0;
+        const bDone = b.luckTier === 'complete' || b.luckTier === 'excluded' ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
+        if (a.maxInProgressLuck !== b.maxInProgressLuck) {
+          return b.maxInProgressLuck - a.maxInProgressLuck;
+        }
+        if (a.unkyokuCount !== b.unkyokuCount) {
+          return b.unkyokuCount - a.unkyokuCount;
+        }
+        return compareNoAsc(a, b);
+      }
+      if (sortMode === 'partial-first') {
+        const pa = tierPriorityUnfinished[a.luckTier] ?? 9;
+        const pb = tierPriorityUnfinished[b.luckTier] ?? 9;
+        if (pa !== pb) return pa - pb;
+        if (a.maxInProgressLuck !== b.maxInProgressLuck) {
+          return b.maxInProgressLuck - a.maxInProgressLuck;
+        }
+        return compareNoAsc(a, b);
+      }
       if (sortMode === 'unfinished-first') {
-        if (a.isUnkyoku !== b.isUnkyoku) return a.isUnkyoku ? 1 : -1;
+        const aDone = a.luckTier === 'complete' || a.luckTier === 'excluded' ? 1 : 0;
+        const bDone = b.luckTier === 'complete' || b.luckTier === 'excluded' ? 1 : 0;
+        if (aDone !== bDone) return aDone - bDone;
         const ra = getDiffRank(a.difficulty);
         const rb = getDiffRank(b.difficulty);
         if (ra !== rb) return ra - rb;
@@ -234,27 +662,46 @@ export default function AdventCollectionTab({
     });
 
     return sorted;
-  }, [items, statusFilter, selectedAttr, selectedDiff, searchTerm, sortMode]);
+  }, [
+    items,
+    statusFilter,
+    selectedSource,
+    selectedAttr,
+    selectedDiff,
+    searchTerm,
+    sortMode,
+  ]);
 
-  // 表示中の範囲だけ編成シート照合を実行（絶級のみ対象にして誤爆防止＆高速化）
+  // 表示中の範囲だけ編成シート照合を実行
   const visibleItems = useMemo(() => {
     return filteredItems.slice(0, visibleCount).map((item) => {
-      const isZetsukyu = ZETSUKYU_DIFFS.includes(item.difficulty);
-      const formations = isZetsukyu
-        ? findMatchingFormations(item.name, parsedFormations, item.difficulty)
-        : [];
+      const formations = findMatchingFormations(
+        item.name,
+        parsedFormations,
+        item.difficulty
+      );
       return { ...item, formations };
     });
   }, [filteredItems, visibleCount, parsedFormations]);
 
-  const filteredUnkyokuCount = useMemo(
-    () => filteredItems.filter((item) => item.isUnkyoku).length,
-    [filteredItems]
-  );
+  const filteredFrameStats = useMemo(() => {
+    let total = 0;
+    let done = 0;
+    filteredItems.forEach((item) => {
+      total += item.maxCount;
+      done += item.unkyokuCount;
+    });
+    return {
+      total,
+      done,
+      rate: total > 0 ? ((done / total) * 100).toFixed(1) : '0.0',
+    };
+  }, [filteredItems]);
 
   const handleResetFilters = () => {
     setSearchTerm('');
     setStatusFilter('すべて');
+    setSelectedSource('すべて');
     setSelectedAttr('すべて');
     setSelectedDiff('すべて');
     setVisibleCount(200);
@@ -268,7 +715,7 @@ export default function AdventCollectionTab({
           <p style={{ color: '#aaa', lineHeight: 1.7 }}>
             「降臨集め」シートのデータがまだ読み込まれていません。
             <br />
-            GASを最新バージョンで再デプロイ＆キャッシュ更新してから、右上の「↻」ボタンで再同期してみてね。
+            右上の「↻」ボタンで再同期してみてね。
           </p>
         </div>
       </div>
@@ -282,12 +729,13 @@ export default function AdventCollectionTab({
         <div>
           <h2 className="advent-title">🍀 降臨運極状況</h2>
           <p className="advent-subtitle">
-            「降臨集め」シートの運極達成状況（全 {stats.total.toLocaleString()} 体）／ 難易度カードをタップして即絞り込み
+            全 {stats.totalChars.toLocaleString()} 体・計{' '}
+            {stats.totalFrames.toLocaleString()} 枠 ／ カードタップでラック詳細・編成・GameWith検索
           </p>
         </div>
       </div>
 
-      {/* 1. 全体 ＆ 絶級 進捗サマリー */}
+      {/* 1. 全体 ＆ 絶級 進捗サマリー（枠数ベース） */}
       <div className="collection-hero-grid">
         <div className="collection-hero-card is-overall">
           <div className="collection-hero-top">
@@ -295,12 +743,13 @@ export default function AdventCollectionTab({
             <span className="collection-hero-rate">{stats.rate.toFixed(1)}%</span>
           </div>
           <div className="collection-hero-nums">
-            <strong>{stats.unkyoku.toLocaleString()}</strong>
+            <strong>{stats.unkyokuFrames.toLocaleString()}</strong>
             <span className="collection-hero-slash">
-              / {stats.total.toLocaleString()} 体
+              / {stats.totalFrames.toLocaleString()} 枠
             </span>
             <span className="collection-hero-rem">
-              （未運極 {stats.remaining.toLocaleString()} 体）
+              （残り {stats.remainingFrames.toLocaleString()} 枠 ／ ラック上げ中{' '}
+              {stats.workingChars} 体）
             </span>
           </div>
           <div className="collection-progress-track">
@@ -311,7 +760,7 @@ export default function AdventCollectionTab({
           </div>
         </div>
 
-        {stats.zetsukyuTotal > 0 && (
+        {stats.zetsukyuTotalFrames > 0 && (
           <div className="collection-hero-card is-zetsukyu">
             <div className="collection-hero-top">
               <span className="collection-hero-label">
@@ -322,12 +771,16 @@ export default function AdventCollectionTab({
               </span>
             </div>
             <div className="collection-hero-nums">
-              <strong>{stats.zetsukyuUnkyoku.toLocaleString()}</strong>
+              <strong>{stats.zetsukyuUnkyokuFrames.toLocaleString()}</strong>
               <span className="collection-hero-slash">
-                / {stats.zetsukyuTotal.toLocaleString()} 体
+                / {stats.zetsukyuTotalFrames.toLocaleString()} 枠
               </span>
               <span className="collection-hero-rem">
-                （残り {(stats.zetsukyuTotal - stats.zetsukyuUnkyoku).toLocaleString()} 体）
+                （残り{' '}
+                {(
+                  stats.zetsukyuTotalFrames - stats.zetsukyuUnkyokuFrames
+                ).toLocaleString()}{' '}
+                枠 ／ {stats.zetsukyuChars} 体）
               </span>
             </div>
             <div className="collection-progress-track">
@@ -340,7 +793,7 @@ export default function AdventCollectionTab({
         )}
       </div>
 
-      {/* 2. 難易度別達成カード（タップで絞り込み切替） */}
+      {/* 2. 難易度別達成カード（枠数ベース・タップで絞り込み切替） */}
       <div className="collection-diff-grid">
         {stats.diffList.map((d) => {
           const isSelected = selectedDiff === d.difficulty;
@@ -358,7 +811,7 @@ export default function AdventCollectionTab({
                 );
                 setVisibleCount(200);
               }}
-              title={`${d.difficulty}で絞り込む`}
+              title={`${d.difficulty}で絞り込む（${d.chars}キャラ）`}
             >
               <div className="collection-diff-top">
                 <span className={`advent-diff-badge ${diffClass}`}>
@@ -367,8 +820,8 @@ export default function AdventCollectionTab({
                 <span className="collection-diff-rate">{d.rate.toFixed(0)}%</span>
               </div>
               <div className="collection-diff-count">
-                <strong>{d.unkyoku}</strong>
-                <span> / {d.total}</span>
+                <strong>{d.unkyokuFrames}</strong>
+                <span> / {d.totalFrames}</span>
               </div>
               <div className="collection-progress-track thin">
                 <div
@@ -381,14 +834,14 @@ export default function AdventCollectionTab({
         })}
       </div>
 
-      {/* 3. フィルター＆検索バー（上部固定） */}
+      {/* 3. フィルター＆検索バー */}
       <div className="filter-section collection-filter-box">
         <div className="collection-search-row">
           <input
             type="text"
             className="search-input"
             style={{ marginBottom: 0, flex: 1 }}
-            placeholder="キャラ名・No.で検索（,区切りで複数検索）..."
+            placeholder="キャラ名・No.・入手で検索（,区切りで複数検索）..."
             value={searchTerm}
             onChange={(e) => {
               setSearchTerm(e.target.value);
@@ -403,8 +856,10 @@ export default function AdventCollectionTab({
           >
             <option value="no-asc">並び順: No.昇順</option>
             <option value="no-desc">並び順: No.降順</option>
+            <option value="luck-desc">並び順: あと少しで運極順（ラック高い順）</option>
+            <option value="partial-first">並び順: 途中・ラック上げ中を先頭に</option>
+            <option value="unfinished-first">並び順: 未コンプを先頭に</option>
             <option value="diff">並び順: 難易度順</option>
-            <option value="unfinished-first">並び順: 未運極を先頭に</option>
           </select>
         </div>
 
@@ -414,26 +869,68 @@ export default function AdventCollectionTab({
             ステータス:
           </span>
           <div className="attr-filters">
-            {['すべて', '🍀 運極済', '未運極'].map((label) => {
-              const val = label === '🍀 運極済' ? '運極済' : label;
-              return (
+            {[
+              { val: 'すべて', label: 'すべて', cls: '' },
+              { val: 'コンプ済', label: '🍀 コンプ済', cls: 'is-done' },
+              { val: '複数途中', label: '🌱 複数途中', cls: 'is-partial' },
+              { val: 'ラック上げ中', label: '🔨 ラック上げ中', cls: 'is-working' },
+              { val: '未着手', label: '未着手', cls: '' },
+              { val: '未コンプ', label: '未コンプ', cls: '' },
+            ].map((opt) => (
+              <button
+                key={opt.val}
+                type="button"
+                className={`attr-btn collection-status-btn ${opt.cls} ${
+                  statusFilter === opt.val ? 'active' : ''
+                }`}
+                onClick={() => {
+                  setStatusFilter(opt.val);
+                  setVisibleCount(200);
+                }}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 入手フィルタ（H列） */}
+        {stats.sourceList.length > 0 && (
+          <div className="filter-row" style={{ alignItems: 'center' }}>
+            <span className="filter-label" style={{ width: '74px', marginTop: 0 }}>
+              入手:
+            </span>
+            <div className="attr-filters">
+              <button
+                type="button"
+                className={`attr-btn collection-diff-btn ${
+                  selectedSource === 'すべて' ? 'active' : ''
+                }`}
+                onClick={() => {
+                  setSelectedSource('すべて');
+                  setVisibleCount(200);
+                }}
+              >
+                すべて
+              </button>
+              {stats.sourceList.map((src) => (
                 <button
-                  key={val}
+                  key={src}
                   type="button"
-                  className={`attr-btn collection-status-btn ${
-                    val === '運極済' ? 'is-done' : ''
-                  } ${statusFilter === val ? 'active' : ''}`}
+                  className={`attr-btn collection-diff-btn ${
+                    selectedSource === src ? 'active' : ''
+                  }`}
                   onClick={() => {
-                    setStatusFilter(val);
+                    setSelectedSource((prev) => (prev === src ? 'すべて' : src));
                     setVisibleCount(200);
                   }}
                 >
-                  {label}
+                  {src}
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* 属性フィルタ */}
         <div className="filter-row" style={{ alignItems: 'center' }}>
@@ -510,15 +1007,14 @@ export default function AdventCollectionTab({
         {/* 件数サマリー＆リセット */}
         <div className="collection-result-bar">
           <span className="collection-result-text">
-            表示件数: <strong>{filteredItems.length.toLocaleString()}</strong> 体
-            （うち運極 <strong>{filteredUnkyokuCount.toLocaleString()}</strong> 体 ／{' '}
-            {filteredItems.length > 0
-              ? ((filteredUnkyokuCount / filteredItems.length) * 100).toFixed(1)
-              : '0.0'}
-            %）
+            表示: <strong>{filteredItems.length.toLocaleString()}</strong> 体
+            （運極 <strong>{filteredFrameStats.done.toLocaleString()}</strong> /{' '}
+            <strong>{filteredFrameStats.total.toLocaleString()}</strong> 枠 ／{' '}
+            {filteredFrameStats.rate}%）
           </span>
           {(searchTerm !== '' ||
             statusFilter !== 'すべて' ||
+            selectedSource !== 'すべて' ||
             selectedAttr !== 'すべて' ||
             selectedDiff !== 'すべて') && (
             <button
@@ -532,7 +1028,7 @@ export default function AdventCollectionTab({
         </div>
       </div>
 
-      {/* 4. キャラ一覧グリッド */}
+      {/* 4. キャラ一覧グリッド（カード全体クリックで詳細モーダル表示） */}
       {filteredItems.length === 0 ? (
         <div className="sch-search-empty">
           条件に一致する降臨キャラは見つかりませんでした。
@@ -542,22 +1038,37 @@ export default function AdventCollectionTab({
           <div className="collection-list-grid">
             {visibleItems.map((item) => {
               const diffClass = getCollectionDiffClass(item.difficulty);
-              const searchUrl = buildCollectionSearchUrl(
-                item.name,
-                item.difficulty
-              );
               const hasFormation = item.formations.length > 0;
+              const cardTierClass =
+                item.luckTier === 'complete'
+                  ? 'is-unkyoku'
+                  : item.luckTier === 'mid'
+                  ? 'is-unkyoku-mid'
+                  : item.luckTier === 'low'
+                  ? 'is-unkyoku-low'
+                  : item.luckTier === 'working'
+                  ? 'is-unkyoku-working'
+                  : item.luckTier === 'excluded'
+                  ? 'is-excluded'
+                  : 'is-unfinished';
 
               return (
                 <div
                   key={item.id}
-                  className={`collection-char-card ${diffClass} ${
-                    item.isUnkyoku ? 'is-unkyoku' : 'is-unfinished'
-                  }`}
+                  role="button"
+                  tabIndex={0}
+                  className={`collection-char-card is-clickable ${diffClass} ${cardTierClass}`}
+                  onClick={() => setSelectedDetailItem(item)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedDetailItem(item);
+                    }
+                  }}
                 >
                   <div className="collection-char-left">
-                  <span className="collection-char-no">
-                    {item.no ? `No.${item.no}` : '-'}
+                    <span className="collection-char-no">
+                      {item.no ? `No.${item.no}` : '-'}
                     </span>
                     {item.attr && (
                       <span className={`attr attr-${item.attr} collection-attr-mini`}>
@@ -567,41 +1078,21 @@ export default function AdventCollectionTab({
                     <span className={`advent-diff-badge ${diffClass}`}>
                       {item.difficulty}
                     </span>
-                    <a
-                      href={searchUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="advent-quest-link"
-                      title="GameWithで検索"
-                    >
-                      <span className="advent-quest-name">{item.name}</span>
-                      <span className="advent-ext-icon">↗</span>
-                    </a>
+                    <span className="collection-char-name">{item.name}</span>
                   </div>
 
                   <div className="collection-char-right">
                     {hasFormation && (
-                      <button
-                        type="button"
-                        className="advent-formation-btn compact"
-                        onClick={() =>
-                          setSelectedQuestModal({
-                            name: item.name,
-                            difficulty: item.difficulty,
-                            attr: item.attr,
-                            isUnkyoku: item.isUnkyoku,
-                            formations: item.formations,
-                          })
-                        }
+                      <span
+                        className="collection-has-formation-dot"
+                        title={`編成登録あり (${item.formations.length}件)`}
                       >
-                        📋 編成
-                      </button>
+                        📋
+                      </span>
                     )}
-                    {item.isUnkyoku ? (
-                      <span className="collection-luck-pill is-done">🍀 運極</span>
-                    ) : (
-                      <span className="collection-luck-pill is-none">未</span>
-                    )}
+                    <span className={`collection-luck-pill tier-${item.luckTier}`}>
+                      {formatCompactLuckLabel(item)}
+                    </span>
                   </div>
                 </div>
               );
@@ -630,10 +1121,11 @@ export default function AdventCollectionTab({
         </>
       )}
 
-      {/* 絶級編成確認モーダル */}
-      <QuestFormationModal
-        questInfo={selectedQuestModal}
-        onClose={() => setSelectedQuestModal(null)}
+      {/* 降臨キャラ詳細モーダル */}
+      <CollectionDetailModal
+        item={selectedDetailItem}
+        formations={selectedDetailItem ? selectedDetailItem.formations : []}
+        onClose={() => setSelectedDetailItem(null)}
         onJumpToFormation={onJumpToFormation}
       />
     </div>
