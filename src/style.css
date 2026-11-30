@@ -4921,3 +4921,18 @@
     flex: 1 1 136px;
   }
 }
+
+/* =========================================================
+   降臨スケジュール：カードタップ化 ＆ クリック感
+   ========================================================= */
+   .advent-quest-item.is-clickable {
+    cursor: pointer;
+    user-select: none;
+    transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
+  }
+  
+  .advent-quest-item.is-clickable:hover {
+    transform: translateY(-1px);
+    background-color: #202938;
+    border-color: #4fc3f7;
+  }

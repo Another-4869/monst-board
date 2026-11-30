@@ -93,13 +93,14 @@ export const formatScheduleLuckBadge = (
   if (unkyokuCount <= 0 && !hasWorking) return null;
 
   const isComplete = unkyokuCount >= maxCount;
-  const workingText = hasWorking ? `${inProgressSlots.join('・')}/99` : '';
+  const workingModalText = hasWorking ? `${inProgressSlots.join('・')}/99` : '';
+  const workingCompactText = hasWorking ? inProgressSlots.join('・') : '';
 
   if (maxCount === 1) {
     if (isComplete) {
       return isModal ? '🍀 運極済 (99)' : '🍀';
     }
-    return isModal ? `🔨 制作中 ${workingText}` : workingText;
+    return isModal ? `🔨 制作中 ${workingModalText}` : `${workingCompactText}/99`;
   }
 
   if (isComplete) {
@@ -111,7 +112,7 @@ export const formatScheduleLuckBadge = (
   if (unkyokuCount > 0) {
     if (hasWorking) {
       return isModal
-        ? `🍀 運極 ${unkyokuCount}/${maxCount} (制作中 ${workingText})`
+        ? `🍀 運極 ${unkyokuCount}/${maxCount} (制作中 ${workingModalText})`
         : `🍀 ${unkyokuCount}/${maxCount} (${Math.max(...inProgressSlots)})`;
     }
     return isModal
@@ -119,10 +120,10 @@ export const formatScheduleLuckBadge = (
       : `🍀 ${unkyokuCount}/${maxCount}`;
   }
 
-  // 運極0体かつ制作中ラックあり（例: 45/99 (0/2)）
+  // 運極0体かつ制作中ラックあり（カード上は短縮表記: 79 (0/2)）
   return isModal
-    ? `🔨 制作中 ${workingText} (0/${maxCount})`
-    : `${workingText} (0/${maxCount})`;
+    ? `🔨 制作中 ${workingModalText} (0/${maxCount})`
+    : `${workingCompactText} (0/${maxCount})`;
 };
 
 // 1行分の「降臨集め」データを新9列・旧5列どちらにも対応して正規化
@@ -467,7 +468,7 @@ export function getCurrentAdventDay(days, nowMs = Date.now()) {
   return { day: days[days.length - 1], isLive: false };
 }
 
-// 降臨クエストの編成確認モーダル（ホーム画面・降臨タブ・降臨運極状況タブ共通）
+// 降臨クエストの編成確認モーダル（ホーム画面・降臨タブ共通）
 export function QuestFormationModal({ questInfo, onClose, onJumpToFormation }) {
   useEffect(() => {
     if (!questInfo) return;
@@ -484,6 +485,7 @@ export function QuestFormationModal({ questInfo, onClose, onJumpToFormation }) {
     name,
     difficulty,
     dayLabel,
+    slots = [],
     unkyokuCount = 0,
     maxCount = 1,
     inProgressSlots = [],
@@ -498,6 +500,15 @@ export function QuestFormationModal({ questInfo, onClose, onJumpToFormation }) {
     inProgressSlots,
     true
   );
+
+  const slotSummaryText =
+    slots && slots.length > 0
+      ? slots
+          .map((v, idx) =>
+            slots.length === 1 ? `${v}/99` : `${idx + 1}体目: ${v}/99`
+          )
+          .join(' / ')
+      : '';
 
   return (
     <div className="char-modal-overlay" onClick={onClose}>
@@ -527,14 +538,15 @@ export function QuestFormationModal({ questInfo, onClose, onJumpToFormation }) {
         </div>
 
         <div className="char-modal-meta-bar">
-          {dayLabel && (
-            <div className="char-modal-meta-tags">
-              <span className="char-meta-pill">🗓️ {dayLabel}</span>
-              <span className="char-meta-pill is-owned">
-                登録編成: {formations.length} 件
-              </span>
-            </div>
-          )}
+          <div className="char-modal-meta-tags">
+            {dayLabel && <span className="char-meta-pill">🗓️ {dayLabel}</span>}
+            {slotSummaryText && (
+              <span className="char-meta-pill">🍀 ラック: {slotSummaryText}</span>
+            )}
+            <span className="char-meta-pill is-owned">
+              登録編成: {formations.length} 件
+            </span>
+          </div>
 
           <a
             href={gameWithSearchUrl}
@@ -644,7 +656,7 @@ export function QuestFormationModal({ questInfo, onClose, onJumpToFormation }) {
 
         <div className="sch-modal-footer sch-modal-footer-split">
           <div className="sch-modal-footer-left">
-            {onJumpToFormation && (
+            {onJumpToFormation && formations.length > 0 && (
               <button
                 className="sch-btn"
                 onClick={() => {
@@ -837,7 +849,6 @@ export default function AdventTab({
       <div className="advent-quest-grid">
         {day.quests.map((q) => {
           const hasFormation = q.formations.length > 0;
-          const searchUrl = buildGameWithQuestSearchUrl(q.name, q.difficulty);
           const luckBadge = formatScheduleLuckBadge(
             q.unkyokuCount,
             q.maxCount,
@@ -860,12 +871,27 @@ export default function AdventTab({
               ? `ラック: ${q.slots.map((v) => `${v}/99`).join(' / ')}`
               : `運極 ${q.unkyokuCount}/${q.maxCount}`;
 
+          const openModal = () =>
+            setSelectedQuestModal({
+              ...q,
+              dayLabel: `${day.year !== currentYear ? `${day.year}/` : ''}${day.label}`,
+            });
+
           return (
             <div
               key={`${day.dateKey}-${q.name}-${q.difficulty}`}
-              className={`advent-quest-item ${getDifficultyClass(q.difficulty)} ${
-                hasFormation ? 'has-formation' : ''
-              } ${tierClass}`}
+              role="button"
+              tabIndex={0}
+              className={`advent-quest-item is-clickable ${getDifficultyClass(
+                q.difficulty
+              )} ${hasFormation ? 'has-formation' : ''} ${tierClass}`}
+              onClick={openModal}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  openModal();
+                }
+              }}
             >
               <div className="advent-quest-main">
                 <span
@@ -879,16 +905,18 @@ export default function AdventTab({
                     title={`${q.attr}属性`}
                   />
                 )}
-                <a
-                  href={searchUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="advent-quest-link"
-                  title="クエストを検索（GameWith / モンスト攻略）"
-                >
-                  <span className="advent-quest-name">{q.name}</span>
-                  <span className="advent-ext-icon">↗</span>
-                </a>
+                <span className="advent-quest-name">{q.name}</span>
+              </div>
+
+              <div className="advent-quest-actions">
+                {hasFormation && (
+                  <span
+                    className="collection-has-formation-dot"
+                    title={`編成登録あり (${q.formations.length}件)`}
+                  >
+                    📋
+                  </span>
+                )}
                 {luckBadge && (
                   <span
                     className={`advent-unkyoku-badge tier-${q.luckTier}`}
@@ -896,24 +924,6 @@ export default function AdventTab({
                   >
                     {luckBadge}
                   </span>
-                )}
-              </div>
-
-              <div className="advent-quest-actions">
-                {hasFormation && (
-                  <button
-                    type="button"
-                    className="advent-formation-btn"
-                    onClick={() =>
-                      setSelectedQuestModal({
-                        ...q,
-                        dayLabel: `${day.year !== currentYear ? `${day.year}/` : ''}${day.label}`,
-                      })
-                    }
-                  >
-                    📋 編成あり
-                    {q.formations.length > 1 ? ` (${q.formations.length})` : ''}
-                  </button>
                 )}
               </div>
             </div>
@@ -933,7 +943,7 @@ export default function AdventTab({
         <div>
           <h2 className="advent-title">⚔️ 絶級 降臨スケジュール</h2>
           <p className="advent-subtitle">
-            滅絶・黎絶・轟絶・爆絶（12:00〜翌11:59枠）／運極・途中ラック表示・攻略はGameWith検索
+            滅絶・黎絶・轟絶・爆絶（12:00〜翌11:59枠）／カードタップで編成確認・GameWith検索
           </p>
         </div>
         <div className="advent-header-meta">
@@ -1064,7 +1074,7 @@ export default function AdventTab({
         </div>
       )}
 
-      {/* 編成確認モーダル */}
+      {/* 編成・攻略確認モーダル */}
       <QuestFormationModal
         questInfo={selectedQuestModal}
         onClose={() => setSelectedQuestModal(null)}
