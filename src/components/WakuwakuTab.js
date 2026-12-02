@@ -3,6 +3,7 @@ import {
   matchesMultiSearch,
   hasEffectiveSearchQuery,
 } from '../utils/searchHelper';
+import FilterAccordion from './FilterAccordion';
 
 export default function WakuwakuTab({ wakuData }) {
   const [wakuSearchTerm, setWakuSearchTerm] = useState('');
@@ -121,11 +122,24 @@ export default function WakuwakuTab({ wakuData }) {
     }
   }
 
+  const activeFilterCount =
+    (hasSearch ? 1 : 0) +
+    (filterAccounts.length > 0 ? 1 : 0) +
+    (hideEmptyFruits ? 1 : 0);
+
+  const handleResetFilters = () => {
+    setWakuSearchTerm('');
+    setFilterAccounts([]);
+    setHideEmptyFruits(false);
+  };
+
   return (
     <div className="generic-table-wrapper">
-      <div
-        className="filter-section"
-        style={{ marginBottom: '16px', padding: '12px' }}
+      <FilterAccordion
+        title="検索・絞り込み"
+        activeCount={activeFilterCount}
+        summary={`${filteredRows.length} 体`}
+        onReset={handleResetFilters}
       >
         <input
           type="text"
@@ -197,7 +211,7 @@ export default function WakuwakuTab({ wakuData }) {
             厳選していない（空白の）行・列を非表示
           </label>
         </div>
-      </div>
+      </FilterAccordion>
 
       <div className="table-scroll">
         <table className="data-table sticky-table">

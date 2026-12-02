@@ -3,6 +3,7 @@ import {
   matchesMultiSearch,
   hasEffectiveSearchQuery,
 } from '../utils/searchHelper';
+import FilterAccordion from './FilterAccordion';
 
 const VALID_ATTRS = ['火', '水', '木', '光', '闇'];
 
@@ -183,11 +184,26 @@ export default function FormationTab({ data }) {
     return true;
   });
 
+  const activeFilterCount =
+    (hasSearch ? 1 : 0) +
+    (selectedCategory !== 'すべて' ? 1 : 0) +
+    (!hideEmptyQuests ? 1 : 0) +
+    (showHiddenQuests ? 1 : 0);
+
+  const handleResetFilters = () => {
+    setSearchTerm('');
+    setSelectedCategory('すべて');
+    setHideEmptyQuests(true);
+    setShowHiddenQuests(false);
+  };
+
   return (
     <div className="formation-wrapper">
-      <div
-        className="filter-section"
-        style={{ marginBottom: '16px', padding: '12px' }}
+      <FilterAccordion
+        title="検索・絞り込み"
+        activeCount={activeFilterCount}
+        summary={`${filteredQuests.length} 件`}
+        onReset={handleResetFilters}
       >
         <input
           type="text"
@@ -267,7 +283,7 @@ export default function FormationTab({ data }) {
             非表示（チェックOFF）の編成も表示
           </label>
         </div>
-      </div>
+      </FilterAccordion>
 
       <div className="quest-grid">
         {filteredQuests.map((quest) => {

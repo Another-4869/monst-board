@@ -9,6 +9,7 @@ import {
   formatScheduleLuckBadge,
   buildGameWithQuestSearchUrl,
 } from './AdventTab';
+import FilterAccordion from './FilterAccordion';
 
 const VALID_ATTRS = ['火', '水', '木', '光', '闇'];
 const ZETSUKYU_DIFFS = [
@@ -146,12 +147,7 @@ export function parseAdventCollectionRows(rows) {
 }
 
 // 降臨キャラ詳細モーダル（「キャラ」ページ・スケジュールモーダルと統一感のあるUI）
-function CollectionDetailModal({
-  item,
-  formations = [],
-  onClose,
-  onJumpToFormation,
-}) {
+function CollectionDetailModal({ item, formations = [], onClose }) {
   useEffect(() => {
     if (!item) return;
     const onKeyDown = (e) => {
@@ -172,7 +168,6 @@ function CollectionDetailModal({
     true
   );
 
-  // 枠ごとのラベル（1体目 / 2体目 / 3体目）
   const slotLabels = ['1体目', '2体目', '3体目'];
 
   return (
@@ -402,21 +397,7 @@ function CollectionDetailModal({
         </div>
 
         {/* フッター */}
-        <div className="sch-modal-footer sch-modal-footer-split">
-          <div className="sch-modal-footer-left">
-            {onJumpToFormation && formations.length > 0 && (
-              <button
-                type="button"
-                className="sch-btn"
-                onClick={() => {
-                  onClose();
-                  onJumpToFormation();
-                }}
-              >
-                ⚔️ 編成タブを開く
-              </button>
-            )}
-          </div>
+        <div className="sch-modal-footer">
           <button
             type="button"
             className="sch-modal-close-btn"
@@ -430,17 +411,13 @@ function CollectionDetailModal({
   );
 }
 
-export default function AdventCollectionTab({
-  data,
-  formationData,
-  onJumpToFormation,
-}) {
+export default function AdventCollectionTab({ data, formationData }) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState('すべて'); // すべて | コンプ済 | 複数途中 | ラック上げ中 | 未着手 | 未コンプ
+  const [statusFilter, setStatusFilter] = useState('すべて');
   const [selectedSource, setSelectedSource] = useState('すべて');
   const [selectedAttr, setSelectedAttr] = useState('すべて');
   const [selectedDiff, setSelectedDiff] = useState('すべて');
-  const [sortMode, setSortMode] = useState('no-asc'); // no-asc | no-desc | diff | luck-desc | partial-first | unfinished-first
+  const [sortMode, setSortMode] = useState('no-asc');
   const [visibleCount, setVisibleCount] = useState(200);
   const [selectedDetailItem, setSelectedDetailItem] = useState(null);
 
@@ -698,6 +675,13 @@ export default function AdventCollectionTab({
     };
   }, [filteredItems]);
 
+  const activeFilterCount =
+    (searchTerm.trim() !== '' ? 1 : 0) +
+    (statusFilter !== 'すべて' ? 1 : 0) +
+    (selectedSource !== 'すべて' ? 1 : 0) +
+    (selectedAttr !== 'すべて' ? 1 : 0) +
+    (selectedDiff !== 'すべて' ? 1 : 0);
+
   const handleResetFilters = () => {
     setSearchTerm('');
     setStatusFilter('すべて');
@@ -834,8 +818,14 @@ export default function AdventCollectionTab({
         })}
       </div>
 
-      {/* 3. フィルター＆検索バー */}
-      <div className="filter-section collection-filter-box">
+      {/* 3. 折りたたみ式フィルター＆検索バー */}
+      <FilterAccordion
+        title="検索・絞り込み"
+        activeCount={activeFilterCount}
+        summary={`${filteredItems.length.toLocaleString()} 体`}
+        onReset={handleResetFilters}
+        className="collection-filter-box"
+      >
         <div className="collection-search-row">
           <input
             type="text"
@@ -1012,11 +1002,7 @@ export default function AdventCollectionTab({
             <strong>{filteredFrameStats.total.toLocaleString()}</strong> 枠 ／{' '}
             {filteredFrameStats.rate}%）
           </span>
-          {(searchTerm !== '' ||
-            statusFilter !== 'すべて' ||
-            selectedSource !== 'すべて' ||
-            selectedAttr !== 'すべて' ||
-            selectedDiff !== 'すべて') && (
+          {activeFilterCount > 0 && (
             <button
               type="button"
               className="orb-clear-btn"
@@ -1026,7 +1012,7 @@ export default function AdventCollectionTab({
             </button>
           )}
         </div>
-      </div>
+      </FilterAccordion>
 
       {/* 4. キャラ一覧グリッド（カード全体クリックで詳細モーダル表示） */}
       {filteredItems.length === 0 ? (
@@ -1126,7 +1112,6 @@ export default function AdventCollectionTab({
         item={selectedDetailItem}
         formations={selectedDetailItem ? selectedDetailItem.formations : []}
         onClose={() => setSelectedDetailItem(null)}
-        onJumpToFormation={onJumpToFormation}
       />
     </div>
   );

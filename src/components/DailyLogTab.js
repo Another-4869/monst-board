@@ -3,6 +3,7 @@ import {
   matchesMultiSearch,
   hasEffectiveSearchQuery,
 } from '../utils/searchHelper';
+import FilterAccordion from './FilterAccordion';
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土'];
 
@@ -262,6 +263,19 @@ export default function DailyLogTab({ data }) {
     }, 80);
   };
 
+  const activeFilterCount =
+    (isSearching ? 1 : 0) +
+    (selectedGroup !== 'ALL' ? 1 : 0) +
+    (onlyMonstDay ? 1 : 0) +
+    (hideEmptyDays ? 1 : 0);
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedGroup('ALL');
+    setOnlyMonstDay(false);
+    setHideEmptyDays(false);
+  };
+
   if (!data || data.length === 0) {
     return <div className="loading">日別記録データが見つかりません</div>;
   }
@@ -308,8 +322,17 @@ export default function DailyLogTab({ data }) {
         )}
       </div>
 
-      {/* 2. 検索・グループ絞り込み・表示スイッチ */}
-      <div className="filter-section">
+      {/* 2. 折りたたみ式 検索・グループ絞り込み・表示スイッチ */}
+      <FilterAccordion
+        title="検索・絞り込み"
+        activeCount={activeFilterCount}
+        summary={
+          isSearching
+            ? `${filteredRows.length} 件ヒット`
+            : `${filteredRows.length} 日分`
+        }
+        onReset={handleResetFilters}
+      >
         <div className="orb-search-bar-row">
           <input
             type="text"
@@ -329,7 +352,7 @@ export default function DailyLogTab({ data }) {
           )}
         </div>
 
-        <div className="filter-row" style={{ alignItems: 'center' }}>
+        <div className="filter-row" style={{ alignItems: 'center', marginTop: '10px' }}>
           <span className="filter-label" style={{ marginTop: 0 }}>
             グループ:
           </span>
@@ -385,7 +408,7 @@ export default function DailyLogTab({ data }) {
               : `📅 表示範囲: 今日から前後${pastWeeks}週間（${filteredRows.length}日分）`}
           </span>
         </div>
-      </div>
+      </FilterAccordion>
 
       {/* 3. 「もっと過去を見る」ボタン */}
       {!isSearching && !onlyMonstDay && hasOlderRows && (

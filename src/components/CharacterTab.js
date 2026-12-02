@@ -4,6 +4,7 @@ import {
   matchesMultiSearch,
   hasEffectiveSearchQuery,
 } from '../utils/searchHelper';
+import FilterAccordion from './FilterAccordion';
 
 function normalizeName(str) {
   return String(str || '')
@@ -265,9 +266,30 @@ export default function CharacterTab({ data, wakuData, formationData }) {
     });
   }
 
+  const activeFilterCount =
+    (hasSearch ? 1 : 0) +
+    (filterAttr !== 'すべて' ? 1 : 0) +
+    (gachaOptions.length > 0 && selectedGachas.length !== gachaOptions.length
+      ? 1
+      : 0) +
+    (filterAccounts.length > 0 ? 1 : 0);
+
+  const handleResetFilters = () => {
+    setSearchTerm('');
+    setFilterAttr('すべて');
+    setSelectedGachas(gachaOptions);
+    setFilterAccounts([]);
+    setIsGachaMenuOpen(false);
+  };
+
   return (
     <div className="character-wrapper">
-      <div className="filter-section">
+      <FilterAccordion
+        title="検索・絞り込み"
+        activeCount={activeFilterCount}
+        summary={`${visibleCharacters.length} / ${totalCharCount} 体`}
+        onReset={handleResetFilters}
+      >
         <div className="orb-search-bar-row" style={{ marginBottom: '12px' }}>
           <input
             type="text"
@@ -390,7 +412,7 @@ export default function CharacterTab({ data, wakuData, formationData }) {
             })}
           </div>
         </div>
-      </div>
+      </FilterAccordion>
 
       <div
         className={`char-list char-grid ${isTwoCol ? 'two-col' : 'one-col'}`}

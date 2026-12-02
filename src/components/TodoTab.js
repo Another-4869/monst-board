@@ -3,6 +3,7 @@ import {
   matchesMultiSearch,
   hasEffectiveSearchQuery,
 } from '../utils/searchHelper';
+import FilterAccordion from './FilterAccordion';
 
 const GROUP_TARGETS = ['共通', 'メイン,サブ', 'メイン', 'サブ'];
 const ACCOUNT_ORDER = [
@@ -256,6 +257,23 @@ export default function TodoTab({ data }) {
   const progressRate =
     counts.all > 0 ? Math.round((counts.completed / counts.all) * 100) : 0;
 
+  const activeFilterCount =
+    (hasEffectiveSearchQuery(searchTerm) ? 1 : 0) +
+    (statusFilter !== '残タスク' ? 1 : 0) +
+    (selectedTargets.length > 0 ? 1 : 0) +
+    (categoryOptions.length > 0 &&
+    selectedCategories.length !== categoryOptions.length
+      ? 1
+      : 0);
+
+  const handleResetFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('残タスク');
+    setSelectedTargets([]);
+    setSelectedCategories(categoryOptions);
+    setIsCategoryMenuOpen(false);
+  };
+
   return (
     <div className="todo-wrapper">
       {/* 上部：残タスク＆ステータス別サマリーボード */}
@@ -318,10 +336,12 @@ export default function TodoTab({ data }) {
         </button>
       </div>
 
-      {/* 中部：検索＆並び替え＆各種フィルター */}
-      <div
-        className="filter-section"
-        style={{ marginBottom: '16px', padding: '12px' }}
+      {/* 中部：折りたたみ式 検索＆並び替え＆各種フィルター */}
+      <FilterAccordion
+        title="検索・絞り込み"
+        activeCount={activeFilterCount}
+        summary={`${filteredAndSortedTasks.length} 件`}
+        onReset={handleResetFilters}
       >
         <div className="orb-search-bar-row" style={{ flexWrap: 'wrap' }}>
           <input
@@ -372,7 +392,7 @@ export default function TodoTab({ data }) {
           className="filter-row"
           style={{
             alignItems: 'center',
-            marginTop: '4px',
+            marginTop: '10px',
             justifyContent: 'space-between',
           }}
         >
@@ -461,7 +481,7 @@ export default function TodoTab({ data }) {
         {/* 対象フィルター */}
         <div
           className="filter-row"
-          style={{ alignItems: 'center', marginTop: '2px' }}
+          style={{ alignItems: 'center', marginTop: '6px' }}
         >
           <span
             className="filter-label"
@@ -506,7 +526,7 @@ export default function TodoTab({ data }) {
             ))}
           </div>
         </div>
-      </div>
+      </FilterAccordion>
 
       {/* 下部：ToDoカード一覧 */}
       {filteredAndSortedTasks.length === 0 ? (

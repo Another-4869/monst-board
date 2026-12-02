@@ -3,6 +3,7 @@ import {
   parseFormationQuests,
   detectFallbackAttr,
 } from './FormationTab';
+import FilterAccordion from './FilterAccordion';
 
 const DIFFICULTIES = ['すべて', '滅絶', '黎絶', '轟絶', '爆絶'];
 const ZETSUKYU_DIFFS = ['滅絶', '黎絶', '轟絶', '爆絶'];
@@ -469,7 +470,7 @@ export function getCurrentAdventDay(days, nowMs = Date.now()) {
 }
 
 // 降臨クエストの編成確認モーダル（ホーム画面・降臨タブ共通）
-export function QuestFormationModal({ questInfo, onClose, onJumpToFormation }) {
+export function QuestFormationModal({ questInfo, onClose }) {
   useEffect(() => {
     if (!questInfo) return;
     const onKeyDown = (e) => {
@@ -654,20 +655,7 @@ export function QuestFormationModal({ questInfo, onClose, onJumpToFormation }) {
           </div>
         </div>
 
-        <div className="sch-modal-footer sch-modal-footer-split">
-          <div className="sch-modal-footer-left">
-            {onJumpToFormation && formations.length > 0 && (
-              <button
-                className="sch-btn"
-                onClick={() => {
-                  onClose();
-                  onJumpToFormation();
-                }}
-              >
-                ⚔️ 編成タブを開く
-              </button>
-            )}
-          </div>
+        <div className="sch-modal-footer">
           <button className="sch-modal-close-btn" onClick={onClose}>
             閉じる
           </button>
@@ -682,7 +670,6 @@ export default function AdventTab({
   collectionData,
   updatedAt,
   formationData,
-  onJumpToFormation,
 }) {
   const [selectedDiff, setSelectedDiff] = useState('すべて');
   const [searchTerm, setSearchTerm] = useState('');
@@ -804,6 +791,20 @@ export default function AdventTab({
     nowMs,
     currentDay,
   ]);
+
+  const activeFilterCount =
+    (searchTerm.trim() !== '' ? 1 : 0) +
+    (selectedDiff !== 'すべて' ? 1 : 0) +
+    (onlyUnfinished ? 1 : 0) +
+    (onlyWithFormation ? 1 : 0);
+
+  const handleResetFilters = () => {
+    setSearchTerm('');
+    setSelectedDiff('すべて');
+    setOnlyUnfinished(false);
+    setOnlyWithFormation(false);
+    setPastVisibleCount(30);
+  };
 
   if (parsedDays.length === 0) {
     return (
@@ -936,6 +937,9 @@ export default function AdventTab({
   const visiblePastDays = pastDays.slice(0, pastVisibleCount);
   const hasVisibleAny =
     upcomingDays.length > 0 || (!hideEndedDays && visiblePastDays.length > 0);
+  const summaryLabel = hideEndedDays
+    ? `開催・予定 ${upcomingDays.length}日分`
+    : `計 ${upcomingDays.length + pastDays.length}日分`;
 
   return (
     <div className="advent-wrapper">
@@ -954,8 +958,14 @@ export default function AdventTab({
         </div>
       </div>
 
-      {/* フィルターバー */}
-      <div className="filter-section advent-filter-box">
+      {/* 折りたたみ式フィルターバー */}
+      <FilterAccordion
+        title="検索・絞り込み"
+        activeCount={activeFilterCount}
+        summary={summaryLabel}
+        onReset={handleResetFilters}
+        className="advent-filter-box"
+      >
         <input
           type="text"
           className="search-input"
@@ -1013,7 +1023,7 @@ export default function AdventTab({
             終了済みの日程を隠す（過去 {pastDays.length} 日分）
           </label>
         </div>
-      </div>
+      </FilterAccordion>
 
       {/* 予定一覧 */}
       {!hasVisibleAny ? (
@@ -1078,7 +1088,6 @@ export default function AdventTab({
       <QuestFormationModal
         questInfo={selectedQuestModal}
         onClose={() => setSelectedQuestModal(null)}
-        onJumpToFormation={onJumpToFormation}
       />
     </div>
   );

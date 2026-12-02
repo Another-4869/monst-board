@@ -4936,3 +4936,143 @@
     background-color: #202938;
     border-color: #4fc3f7;
   }
+
+  /* =========================================================
+   全タブ共通：折りたたみフィルター（FilterAccordion）
+   ========================================================= */
+.filter-section.filter-accordion-box {
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.filter-accordion-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+}
+
+.filter-accordion-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: transparent;
+  border: none;
+  color: #e2e8f0;
+  padding: 6px 4px;
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+
+.filter-accordion-toggle:hover .filter-accordion-chevron {
+  color: #4fc3f7;
+}
+
+.filter-accordion-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.filter-accordion-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #f1f5f9;
+  white-space: nowrap;
+}
+
+.filter-accordion-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #000;
+  background-color: #4fc3f7;
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.filter-accordion-summary {
+  font-size: 0.78rem;
+  color: #94a3b8;
+  white-space: nowrap;
+}
+
+.filter-accordion-chevron {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #94a3b8;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: color 0.15s ease;
+}
+
+.filter-accordion-reset {
+  background: rgba(248, 113, 113, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+  border-radius: 6px;
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.filter-accordion-reset:hover {
+  background: rgba(248, 113, 113, 0.25);
+}
+
+.filter-accordion-body {
+  padding: 12px 14px 14px;
+  border-top: 1px solid #2b3547;
+}
+
+/* スマホ表示時は開いても画面を埋め尽くさないよう内部スクロール */
+@media screen and (max-width: 768px) {
+  .filter-accordion-body {
+    max-height: 58vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 10px 12px 12px;
+  }
+}
+
+/* ドロップダウンを持つタブでメニューが見切れないようにする */
+.filter-section.filter-accordion-box.is-open {
+  overflow: visible;
+}
+
+.filter-section.filter-accordion-box {
+  margin-bottom: 16px;
+}
+
+/* 折りたたみフィルター内の行間・余白を元と同じゆとりに調整 */
+.filter-accordion-header {
+  padding: 8px 14px;
+}
+
+.filter-accordion-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 16px;
+}
+
+@media screen and (max-width: 768px) {
+  .filter-accordion-header {
+    padding: 6px 10px;
+  }
+  .filter-accordion-body {
+    gap: 8px;
+    padding: 12px;
+  }
+}

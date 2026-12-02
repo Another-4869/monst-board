@@ -3,6 +3,7 @@ import {
   matchesMultiSearch,
   hasEffectiveSearchQuery,
 } from '../utils/searchHelper';
+import FilterAccordion from './FilterAccordion';
 
 const ACCOUNT_ORDER = [
   '1', '2', '3', '4',
@@ -203,6 +204,18 @@ export default function OrbTab({ data }) {
     return true;
   });
 
+  const activeFilterCount =
+    (hasSearch ? 1 : 0) +
+    (selectedTargets.length > 0 ? 1 : 0) +
+    (selectedCategory !== 'すべて' ? 1 : 0);
+
+  const handleResetFilters = () => {
+    setSearchTerm('');
+    setSelectedTargets([]);
+    setSelectedCategory('すべて');
+    setIsCatOpen(false);
+  };
+
   return (
     <div className="orb-wrapper">
       {/* 上部：アカウント別オーブ所持数 */}
@@ -243,10 +256,12 @@ export default function OrbTab({ data }) {
         </div>
       </div>
 
-      {/* 中部：検索＆フィルター */}
-      <div
-        className="filter-section"
-        style={{ marginBottom: '16px', padding: '12px' }}
+      {/* 中部：折りたたみ式 検索＆フィルター */}
+      <FilterAccordion
+        title="検索・絞り込み"
+        activeCount={activeFilterCount}
+        summary={`${filteredLogs.length.toLocaleString()} 件`}
+        onReset={handleResetFilters}
       >
         <div className="orb-search-bar-row">
           <input
@@ -374,7 +389,7 @@ export default function OrbTab({ data }) {
             </button>
           )}
         </div>
-      </div>
+      </FilterAccordion>
 
       {/* 下部：履歴リスト */}
       <div
