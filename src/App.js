@@ -52,6 +52,55 @@ const NAV_ITEMS = [
   { id: '降臨運極状況', label: '降臨運極状況', icon: '🍀', desc: '降臨キャラの運極達成率・難易度/属性別一覧' },
 ];
 
+// URLハッシュとタブIDの相互マッピング（戻る・進む・リロード対応用）
+const TAB_TO_SLUG = {
+  ホーム: '',
+  ToDo: 'todo',
+  キャラ: 'character',
+  実: 'wakuwaku',
+  編成: 'formation',
+  オーブ: 'orb',
+  日別記録: 'daily',
+  イベント予定: 'schedule',
+  降臨: 'advent',
+  降臨運極状況: 'collection',
+  変更履歴: 'changelog',
+};
+
+const SLUG_TO_TAB = Object.entries(TAB_TO_SLUG).reduce((acc, [tabId, slug]) => {
+  if (slug) acc[slug] = tabId;
+  return acc;
+}, {});
+
+const isValidTabId = (tabId) =>
+  Object.prototype.hasOwnProperty.call(TAB_TO_SLUG, tabId);
+
+const getTabIdFromHash = () => {
+  if (typeof window === 'undefined') return 'ホーム';
+  const rawHash = window.location.hash.replace(/^#/, '').trim();
+  if (!rawHash) return 'ホーム';
+  if (SLUG_TO_TAB[rawHash]) return SLUG_TO_TAB[rawHash];
+  try {
+    const decoded = decodeURIComponent(rawHash);
+    if (isValidTabId(decoded)) return decoded;
+  } catch (e) {}
+  return 'ホーム';
+};
+
+const buildTabUrl = (tabId) => {
+  if (typeof window === 'undefined') return '';
+  const base = `${window.location.pathname}${window.location.search}`;
+  const slug = TAB_TO_SLUG[tabId] || '';
+  return slug ? `${base}#${slug}` : base;
+};
+
+const getTabDisplayLabel = (tabId) => {
+  if (!tabId) return '';
+  if (tabId === '変更履歴') return '変更履歴';
+  const found = NAV_ITEMS.find((item) => item.id === tabId);
+  return found ? found.label : tabId;
+};
+
 // イベント予定シートの日時文字列をDateへ変換するヘルパー
 const parseEventDateTime = (val, isEnd = false) => {
   if (val === null || val === undefined || val === '') return null;
@@ -110,8 +159,10 @@ export default function App() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState('');
 
-  // 初期表示を「ホーム（メインメニュー）」に設定
-  const [activeTab, setActiveTab] = useState('ホーム');
+  // URLハッシュから初期タブを決定（未指定なら「ホーム」）
+  const [activeTab, setActiveTab] = useState(() => getTabIdFromHash());
+  // アプリ内の戻る履歴状態（ブラウザの戻る／進むと同期）
+  const [historyState, setHistoryState] = useState({ idx: 0, prevTab: null });
   // 左側のスライドメニュー（ハンバーガーメニュー）の開閉状態
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   // ホーム画面から開くイベント詳細モーダル用
@@ -227,6 +278,52 @@ export default function App() {
     fetchLatestData(false);
   }, []);
 
+  // ブラウザ／スマホの「戻る・進む」とタブ状態を同期
+  useEffect(() => {
+    const initialTab = getTabIdFromHash();
+    const existingState = window.history.state;
+
+    if (
+      existingState &&
+      typeof existingState.idx === 'number' &&
+      typeof existingState.tabId === 'string' &&
+      isValidTabId(existingState.tabId)
+    ) {
+      setActiveTab(existingState.tabId);
+      setHistoryState({
+        idx: existingState.idx,
+        prevTab: existingState.prevTab || null,
+      });
+    } else {
+      const initState = { tabId: initialTab, idx: 0, prevTab: null };
+      try {
+        window.history.replaceState(initState, '', buildTabUrl(initialTab));
+      } catch (e) {}
+      setHistoryState({ idx: 0, prevTab: null });
+    }
+
+    const handlePopState = (event) => {
+      const st = event.state;
+      const nextTab =
+        st && typeof st.tabId === 'string' && isValidTabId(st.tabId)
+          ? st.tabId
+          : getTabIdFromHash();
+      const nextIdx = st && typeof st.idx === 'number' ? st.idx : 0;
+      const nextPrev =
+        st && typeof st.prevTab === 'string' ? st.prevTab : null;
+
+      setActiveTab(nextTab);
+      setHistoryState({ idx: nextIdx, prevTab: nextPrev });
+      setIsMenuOpen(false);
+      setSelectedHomeEvent(null);
+      setSelectedHomeAdventQuest(null);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
   // ESCキーでホームのイベント詳細モーダルを閉じる
   useEffect(() => {
     if (!selectedHomeEvent) return;
@@ -237,13 +334,34 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [selectedHomeEvent]);
 
-  // ページ切り替え時にメニューとモーダルを閉じて一番上へスクロール
+  // ページ切り替え時に履歴を積み、メニューとモーダルを閉じて一番上へスクロール
   const handleSelectTab = (tabId) => {
-    setActiveTab(tabId);
     setIsMenuOpen(false);
     setSelectedHomeEvent(null);
     setSelectedHomeAdventQuest(null);
+
+    if (tabId === activeTab) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const nextIdx = historyState.idx + 1;
+    const nextState = { tabId, idx: nextIdx, prevTab: activeTab };
+    try {
+      window.history.pushState(nextState, '', buildTabUrl(tabId));
+    } catch (e) {
+      window.location.hash = TAB_TO_SLUG[tabId] || '';
+    }
+
+    setActiveTab(tabId);
+    setHistoryState({ idx: nextIdx, prevTab: activeTab });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // ヘッダーの「← 戻る」ボタン
+  const handleGoBack = () => {
+    if (historyState.idx <= 0) return;
+    window.history.back();
   };
 
   // 日付整形ヘルパー
@@ -336,44 +454,44 @@ export default function App() {
     return { totalFrames, unkyokuFrames };
   }, [sheetData]);
 
- // ホーム画面用の「今日の絶級降臨（12:00〜翌11:59）」抽出（「降臨履歴」＋「降臨集め」連携）
- const todayAdventData = useMemo(() => {
-  const historyRows = sheetData ? sheetData['降臨履歴'] : null;
-  const days = parseAdventHistorySheet(historyRows);
-  const { day, isLive } = getCurrentAdventDay(days);
-  if (!day) {
-    return {
-      day: null,
-      isLive: false,
-      quests: [],
-    };
-  }
+  // ホーム画面用の「今日の絶級降臨（12:00〜翌11:59）」抽出（「降臨履歴」＋「降臨集め」連携）
+  const todayAdventData = useMemo(() => {
+    const historyRows = sheetData ? sheetData['降臨履歴'] : null;
+    const days = parseAdventHistorySheet(historyRows);
+    const { day, isLive } = getCurrentAdventDay(days);
+    if (!day) {
+      return {
+        day: null,
+        isLive: false,
+        quests: [],
+      };
+    }
 
-  const quests = (day.quests || []).map((q) => {
-    const colInfo = findAdventCollectionInfo(
-      q.name,
-      q.difficulty,
-      adventCollectionIndex
-    );
-    return {
-      ...q,
-      slots: colInfo ? colInfo.slots : [],
-      unkyokuCount: colInfo ? colInfo.unkyokuCount : 0,
-      maxCount: colInfo ? colInfo.maxCount : 1,
-      inProgressSlots: colInfo ? colInfo.inProgressSlots : [],
-      luckTier: colInfo ? colInfo.luckTier : 'none',
-      isComplete: Boolean(colInfo && colInfo.isComplete),
-      attr: colInfo ? colInfo.attr : '',
-      formations: findMatchingFormations(q.name, parsedFormations, q.difficulty),
-    };
-  });
+    const quests = (day.quests || []).map((q) => {
+      const colInfo = findAdventCollectionInfo(
+        q.name,
+        q.difficulty,
+        adventCollectionIndex
+      );
+      return {
+        ...q,
+        slots: colInfo ? colInfo.slots : [],
+        unkyokuCount: colInfo ? colInfo.unkyokuCount : 0,
+        maxCount: colInfo ? colInfo.maxCount : 1,
+        inProgressSlots: colInfo ? colInfo.inProgressSlots : [],
+        luckTier: colInfo ? colInfo.luckTier : 'none',
+        isComplete: Boolean(colInfo && colInfo.isComplete),
+        attr: colInfo ? colInfo.attr : '',
+        formations: findMatchingFormations(q.name, parsedFormations, q.difficulty),
+      };
+    });
 
-  return {
-    day,
-    isLive,
-    quests,
-  };
-}, [sheetData, parsedFormations, adventCollectionIndex]);
+    return {
+      day,
+      isLive,
+      quests,
+    };
+  }, [sheetData, parsedFormations, adventCollectionIndex]);
 
   // ホーム画面用のサマリー＆統合タイムライン（ToDo＋イベント）抽出
   const dashboardStats = useMemo(() => {
@@ -1193,6 +1311,9 @@ export default function App() {
       ? { icon: '🕒', label: '変更履歴' }
       : NAV_ITEMS.find((item) => item.id === activeTab) || NAV_ITEMS[0];
 
+  const canGoBack = historyState.idx > 0;
+  const prevTabLabel = getTabDisplayLabel(historyState.prevTab);
+
   return (
     <div className="app-container">
       {/* 上部固定ヘッダー */}
@@ -1206,6 +1327,20 @@ export default function App() {
             >
               ☰
             </button>
+            {canGoBack && (
+              <button
+                type="button"
+                className="header-back-btn"
+                onClick={handleGoBack}
+                title={prevTabLabel ? `${prevTabLabel}へ戻る` : '前の画面へ戻る'}
+                aria-label={prevTabLabel ? `${prevTabLabel}へ戻る` : '前の画面へ戻る'}
+              >
+                <span className="header-back-arrow">←</span>
+                {prevTabLabel && (
+                  <span className="header-back-label">{prevTabLabel}</span>
+                )}
+              </button>
+            )}
             <h1
               className="app-logo-title"
               onClick={() => handleSelectTab('ホーム')}
