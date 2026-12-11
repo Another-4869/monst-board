@@ -1,3 +1,5 @@
+// 厳選タブ（わくわくの実テーブル）
+
 import React, { useState } from 'react';
 import {
   matchesMultiSearch,

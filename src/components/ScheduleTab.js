@@ -1,3 +1,5 @@
+// イベント予定タブ（カレンダー・ガントチャート）
+
 import React, { useState, useMemo, useEffect } from 'react';
 import { parseDailyDate } from './DailyLogTab';
 import {

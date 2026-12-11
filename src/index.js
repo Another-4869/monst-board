@@ -1,3 +1,5 @@
+// アプリ起動エントリーポイント（React描画元）
+
 import React, { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 

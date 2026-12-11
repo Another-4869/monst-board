@@ -1,3 +1,5 @@
+// 共通部品：折りたたみ式フィルター
+
 import React, { useState } from 'react';
 
 export default function FilterAccordion({

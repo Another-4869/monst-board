@@ -1,3 +1,5 @@
+// 降臨タブ（絶級スケジュール・履歴・編成モーダル）
+
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   parseFormationQuests,

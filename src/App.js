@@ -1,3 +1,5 @@
+// アプリ本体・ホーム画面・タブ切替＆データ同期
+
 import React, { useState, useEffect, useMemo } from 'react';
 import './style.css';
 

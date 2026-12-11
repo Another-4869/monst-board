@@ -1,3 +1,5 @@
+// 降臨運極状況タブ（降臨集めシート連携）
+
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   parseFormationQuests,

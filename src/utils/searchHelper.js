@@ -1,3 +1,5 @@
+// 共通処理：複数キーワード検索（OR / AND）
+
 export function normalizeSearchText(str) {
     return String(str || '')
       .normalize('NFKC')

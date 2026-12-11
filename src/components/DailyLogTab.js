@@ -1,3 +1,5 @@
+// 日別記録タブ（日ごとのグループ別タスク）
+
 import React, { useState, useMemo, useRef } from 'react';
 import {
   matchesMultiSearch,

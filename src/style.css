@@ -1,3 +1,5 @@
+/* 全体スタイルシート（全タブ共通CSS） */
+
 /* =========================================================
    1. 全体設定 & ヘッダー・ハンバーガーメニュー・ローディング
    ========================================================= */
@@ -5235,4 +5237,675 @@
   background: rgba(248, 113, 113, 0.16);
   color: #fca5a5;
   border: 1px solid rgba(248, 113, 113, 0.4);
+}
+
+/* =========================================================
+   オーブタブ：サブタブ切替 ＆ 期間集計・ランキング
+   ========================================================= */
+   .orb-acc-card.group-included {
+    border-color: rgba(79, 195, 247, 0.55);
+    background-color: #26313a !important;
+  }
+  
+  .orb-acc-delta {
+    margin-top: 3px;
+    font-size: 0.7rem;
+    font-family: monospace;
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  .orb-acc-delta.plus { color: #81c784; }
+  .orb-acc-delta.minus { color: #ff6b6b; }
+  .orb-acc-delta.zero { color: #666; }
+  
+  /* サブタブバー */
+  .orb-view-tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  
+  .orb-view-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 16px;
+    background: #1e1e1e;
+    color: #bbb;
+    border: 1px solid #333;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  
+  .orb-view-tab-btn:hover {
+    background: #272727;
+    color: #fff;
+  }
+  
+  .orb-view-tab-btn.active {
+    background: rgba(79, 195, 247, 0.16);
+    border-color: #4fc3f7;
+    color: #4fc3f7;
+  }
+  
+  .orb-view-tab-count {
+    font-size: 0.75rem;
+    font-family: monospace;
+    background: rgba(255, 255, 255, 0.08);
+    padding: 1px 7px;
+    border-radius: 999px;
+    color: #ddd;
+  }
+  
+  .orb-view-tab-badge {
+    font-size: 0.7rem;
+    background: #4fc3f7;
+    color: #000;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-weight: 800;
+  }
+  
+  /* 集計セクション全体 */
+  .orb-analytics-section {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  
+  .orb-analytics-controls {
+    background: #1e1e1e;
+    border: 1px solid #333;
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  
+  .orb-period-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  
+  .orb-ctrl-label {
+    color: #888;
+    font-size: 0.84rem;
+    font-weight: 700;
+    min-width: 40px;
+  }
+  
+  .orb-preset-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  
+  .orb-preset-btn {
+    padding: 5px 11px;
+    background: #282828;
+    color: #ccc;
+    border: 1px solid #444;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  
+  .orb-preset-btn:hover {
+    background: #333;
+    color: #fff;
+  }
+  
+  .orb-preset-btn.active {
+    background: #4fc3f7;
+    border-color: #4fc3f7;
+    color: #000;
+  }
+  
+  .orb-date-inputs {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  
+  .orb-date-input {
+    background: #121212;
+    color: #f1f5f9;
+    border: 1px solid #444;
+    border-radius: 6px;
+    padding: 5px 9px;
+    font-size: 0.84rem;
+    font-family: monospace;
+    color-scheme: dark;
+  }
+  
+  .orb-date-input:focus {
+    outline: none;
+    border-color: #4fc3f7;
+  }
+  
+  .orb-date-sep {
+    color: #888;
+    font-size: 0.85rem;
+  }
+  
+  .orb-analytics-scope-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid #2c2c2c;
+  }
+  
+  .orb-scope-pill {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #7dd3fc;
+    background: rgba(79, 195, 247, 0.12);
+    border: 1px solid rgba(79, 195, 247, 0.35);
+    padding: 3px 10px;
+    border-radius: 999px;
+  }
+  
+  .orb-scope-meta {
+    font-size: 0.8rem;
+    color: #94a3b8;
+    font-family: monospace;
+  }
+  
+  /* 期間サマリー4指標カード */
+  .orb-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  
+  .orb-kpi-card {
+    background: #1e1e1e;
+    border: 1px solid #333;
+    border-top: 3px solid #4fc3f7;
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  
+  .orb-kpi-card.kpi-gain { border-top-color: #66bb6a; }
+  .orb-kpi-card.kpi-spent { border-top-color: #ef5350; }
+  .orb-kpi-card.kpi-net { border-top-color: #4fc3f7; }
+  .orb-kpi-card.kpi-daily { border-top-color: #fbc02d; }
+  
+  .orb-kpi-label {
+    font-size: 0.78rem;
+    color: #aaa;
+    font-weight: 700;
+  }
+  
+  .orb-kpi-value {
+    font-size: 1.4rem;
+    font-weight: 800;
+    font-family: monospace;
+    color: #fff;
+  }
+  .orb-kpi-value.plus { color: #81c784; }
+  .orb-kpi-value.minus { color: #ff6b6b; }
+  .orb-kpi-value small {
+    font-size: 0.78rem;
+    color: #888;
+    font-weight: normal;
+  }
+  
+  .orb-kpi-daily-lines {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-family: monospace;
+    font-size: 1rem;
+    font-weight: 800;
+  }
+  .orb-kpi-daily-gain { color: #81c784; }
+  .orb-kpi-daily-spent { color: #ff6b6b; }
+  .orb-kpi-daily-sep { color: #555; }
+  
+  .orb-kpi-sub {
+    font-size: 0.75rem;
+    color: #888;
+    font-family: monospace;
+  }
+  
+  /* ランキングボード */
+  .orb-ranking-panel {
+    background: #1e1e1e;
+    border: 1px solid #333;
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  
+  .orb-ranking-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  
+  .orb-segmented-ctrl {
+    display: inline-flex;
+    background: #141414;
+    border: 1px solid #333;
+    border-radius: 8px;
+    padding: 3px;
+    gap: 3px;
+  }
+  
+  .orb-seg-btn {
+    background: transparent;
+    color: #999;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  
+  .orb-seg-btn:hover {
+    color: #fff;
+  }
+  
+  .orb-seg-btn.active {
+    background: #2c3844;
+    color: #4fc3f7;
+  }
+  .orb-seg-btn.active.is-spent {
+    background: rgba(239, 83, 80, 0.22);
+    color: #ff8a80;
+  }
+  .orb-seg-btn.active.is-gain {
+    background: rgba(102, 187, 106, 0.22);
+    color: #81c784;
+  }
+  
+  .orb-rank-hint {
+    font-size: 0.76rem;
+    color: #888;
+  }
+  
+  .orb-analytics-empty {
+    text-align: center;
+    color: #888;
+    padding: 28px 16px;
+    font-size: 0.9rem;
+  }
+  
+  .orb-rank-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  
+  .orb-rank-card {
+    background: #161616;
+    border: 1px solid #2c2c2c;
+    border-radius: 8px;
+    overflow: hidden;
+    transition: border-color 0.15s;
+  }
+  
+  .orb-rank-card.is-expanded {
+    border-color: #4fc3f7;
+  }
+  
+  .orb-rank-row-btn {
+    width: 100%;
+    background: transparent;
+    border: none;
+    padding: 10px 12px;
+    color: inherit;
+    cursor: pointer;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  
+  .orb-rank-row-btn:hover {
+    background: #202020;
+  }
+  
+  .orb-rank-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  
+  .orb-rank-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    flex: 1;
+  }
+  
+  .orb-rank-medal {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: #2a2a2a;
+    color: #aaa;
+    font-family: monospace;
+    font-size: 0.8rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .orb-rank-medal.rank-1 { background: #fbc02d; color: #000; }
+  .orb-rank-medal.rank-2 { background: #cbd5e1; color: #000; }
+  .orb-rank-medal.rank-3 { background: #d97706; color: #fff; }
+  
+  .orb-rank-name {
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: #f8fafc;
+    word-break: break-word;
+  }
+  
+  .orb-rank-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  
+  .orb-rank-amount {
+    font-family: monospace;
+    font-size: 1rem;
+    font-weight: 800;
+  }
+  .orb-rank-amount.minus { color: #ff6b6b; }
+  .orb-rank-amount.plus { color: #81c784; }
+  
+  .orb-rank-meta {
+    font-size: 0.76rem;
+    color: #94a3b8;
+    font-family: monospace;
+  }
+  
+  .orb-rank-chevron {
+    font-size: 0.7rem;
+    color: #666;
+  }
+  
+  .orb-rank-bar-track {
+    width: 100%;
+    height: 6px;
+    background: #242424;
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  
+  .orb-rank-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.25s ease;
+  }
+  .orb-rank-bar-fill.is-spent {
+    background: linear-gradient(90deg, #e53935, #ff8a65);
+  }
+  .orb-rank-bar-fill.is-gain {
+    background: linear-gradient(90deg, #43a047, #81c784);
+  }
+  
+  /* ランキング展開時のアカウント別内訳 */
+  .orb-rank-detail {
+    padding: 10px 12px 12px;
+    border-top: 1px dashed #2e2e2e;
+    background: #121212;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  
+  .orb-rank-breakdown {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  
+  .orb-breakdown-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    background: #1f1f1f;
+    border: 1px solid #333;
+    border-top-width: 2px;
+    border-radius: 6px;
+    cursor: pointer;
+    color: #fff;
+    font-family: monospace;
+    font-size: 0.8rem;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  
+  .orb-breakdown-chip:hover {
+    background: #2a2a2a;
+    border-color: #4fc3f7;
+  }
+  
+  .orb-bd-acc {
+    color: #cbd5e1;
+    font-weight: 700;
+  }
+  .orb-bd-val.minus { color: #ff8a80; font-weight: 700; }
+  .orb-bd-val.plus { color: #81c784; font-weight: 700; }
+  
+  .orb-rank-detail-actions {
+    display: flex;
+    justify-content: flex-end;
+  }
+  
+  .orb-jump-history-btn {
+    background: rgba(79, 195, 247, 0.14);
+    color: #7dd3fc;
+    border: 1px solid rgba(79, 195, 247, 0.45);
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  
+  .orb-jump-history-btn:hover {
+    background: rgba(79, 195, 247, 0.28);
+    color: #fff;
+  }
+  
+  /* パターン2：アカウント別 最多イベント一覧 */
+  .orb-per-account-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  
+  .orb-per-acc-row {
+    display: grid;
+    grid-template-columns: 56px minmax(220px, 0.9fr) minmax(0, 1.3fr);
+    align-items: center;
+    gap: 10px;
+    background: #161616;
+    border: 1px solid #2c2c2c;
+    border-left: 4px solid #666;
+    border-radius: 8px;
+    padding: 8px 12px;
+  }
+  
+  .orb-per-acc-row.orb-group-yellow { border-left-color: #fbc02d; background: #161616; }
+  .orb-per-acc-row.orb-group-orange { border-left-color: #fb8c00; background: #161616; }
+  .orb-per-acc-row.orb-group-blue { border-left-color: #29b6f6; background: #161616; }
+  .orb-per-acc-row.orb-group-green { border-left-color: #66bb6a; background: #161616; }
+  .orb-per-acc-row.orb-group-pink { border-left-color: #ec407a; background: #161616; }
+  .orb-per-acc-row.orb-group-zero { border-left-color: #9e9e9e; background: #161616; }
+  
+  .orb-per-acc-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 26px;
+    border-radius: 6px;
+    background: #262626;
+    border: 1px solid #3e3e3e;
+    color: #fff;
+    font-family: monospace;
+    font-size: 0.85rem;
+    font-weight: 800;
+  }
+  
+  .orb-per-acc-nums {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-family: monospace;
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+  
+  .orb-per-num.plus { color: #81c784; }
+  .orb-per-num.minus { color: #ff6b6b; }
+  .orb-per-num.zero { color: #777; }
+  .orb-per-num.net {
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: #222;
+  }
+  
+  .orb-per-acc-top-ev {
+    display: flex;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+  
+  .orb-per-ev-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: 100%;
+    background: #202630;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 5px 10px;
+    color: #f1f5f9;
+    cursor: pointer;
+    font-size: 0.82rem;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  
+  .orb-per-ev-btn:hover {
+    border-color: #4fc3f7;
+    background: #273242;
+  }
+  
+  .orb-per-ev-tag {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #94a3b8;
+    background: #141922;
+    padding: 1px 6px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  
+  .orb-per-ev-name {
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  
+  .orb-per-ev-val {
+    font-family: monospace;
+    font-weight: 800;
+    flex-shrink: 0;
+  }
+  .orb-per-ev-val.minus { color: #ff8a80; }
+  .orb-per-ev-val.plus { color: #81c784; }
+  
+  .orb-per-ev-empty {
+    font-size: 0.8rem;
+    color: #666;
+  }
+  
+  @media screen and (max-width: 960px) {
+    .orb-kpi-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .orb-per-acc-row {
+      grid-template-columns: 48px 1fr;
+    }
+    .orb-per-acc-top-ev {
+      grid-column: 1 / -1;
+      justify-content: flex-start;
+    }
+  }
+  
+  @media screen and (max-width: 640px) {
+    .orb-view-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .orb-view-tab-btn {
+      justify-content: center;
+      padding: 8px 10px;
+      font-size: 0.82rem;
+    }
+    .orb-kpi-value {
+      font-size: 1.15rem;
+    }
+    .orb-rank-meta {
+      display: none;
+    }
+  }
+
+  /* =========================================================
+   オーブタブ：横幅の引き締め（ワイド画面での間延び防止）
+   ========================================================= */
+.orb-wrapper {
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.orb-view-tabs,
+.orb-analytics-section {
+  max-width: 960px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.orb-table-container.one-col {
+  max-width: 1040px;
+  margin: 0 auto;
 }

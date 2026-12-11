@@ -1,3 +1,5 @@
+// キャラタブ（所持一覧・キャラ詳細モーダル）
+
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { parseFormationQuests, detectFallbackAttr } from './FormationTab';
 import {
