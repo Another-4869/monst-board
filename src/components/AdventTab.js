@@ -47,10 +47,13 @@ export const getDifficultyClass = (diff) => {
   }
 };
 
-// GameWith攻略記事用のGoogle検索URLを生成（ホーム画面・降臨タブ共通）
+// GameWith攻略記事用のGoogle検索URLを生成（ホーム画面・降臨タブ・編成タブ共通）
 export const buildGameWithQuestSearchUrl = (questName, difficulty = '') => {
-  const keywords = ['モンスト', questName, difficulty, '攻略', 'gamewith']
-    .map((s) => String(s || '').trim())
+  const qName = String(questName || '').trim();
+  const catOrDiff = String(difficulty || '').trim();
+  const includeCat = catOrDiff && catOrDiff !== '未分類' && !qName.includes(catOrDiff);
+
+  const keywords = ['モンスト', includeCat ? catOrDiff : '', qName, '攻略', 'gamewith']
     .filter(Boolean)
     .join(' ');
   return `https://www.google.com/search?q=${encodeURIComponent(keywords)}`;

@@ -1001,13 +1001,12 @@
     font-size: 0.85rem;
     transition: all 0.2s;
   }
-  .attr-btn:hover { background-color: #333; }
-  .attr-btn.active { border-color: #fff; color: #fff; }
-  .attr-btn.attr-火.active { background-color: #e53935; border-color: #e53935; }
-  .attr-btn.attr-水.active { background-color: #1e88e5; border-color: #1e88e5; }
-  .attr-btn.attr-木.active { background-color: #43a047; border-color: #43a047; }
+  .attr-btn.active { background-color: #4fc3f7; border-color: #4fc3f7; color: #000; }
+  .attr-btn.attr-火.active { background-color: #e53935; border-color: #e53935; color: #fff; }
+  .attr-btn.attr-水.active { background-color: #1e88e5; border-color: #1e88e5; color: #fff; }
+  .attr-btn.attr-木.active { background-color: #43a047; border-color: #43a047; color: #fff; }
   .attr-btn.attr-光.active { background-color: #fbc02d; border-color: #fbc02d; color: #000; }
-  .attr-btn.attr-闇.active { background-color: #8e24aa; border-color: #8e24aa; }
+  .attr-btn.attr-闇.active { background-color: #8e24aa; border-color: #8e24aa; color: #fff; }
   
   .orb-wrapper .attr-btn.active,
   .todo-wrapper .attr-btn.active,
@@ -5120,4 +5119,120 @@
   .header-back-label {
     display: none;
   }
+}
+
+/* =========================================================
+   編成カード：長いキャラ名での崩れ防止 ＆ カードタップ対応
+   ========================================================= */
+   .slot-row {
+    flex-wrap: nowrap;
+    gap: 12px;
+  }
+  
+  .slot-left {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  
+  .slot-number,
+  .slot-account {
+    flex-shrink: 0;
+  }
+  
+  .slot-char-name {
+    min-width: 0;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+  
+  .slot-right {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 62%;
+  }
+  
+  .slot-right .slot-tag {
+    max-width: 100%;
+    white-space: normal;
+    text-align: right;
+    line-height: 1.35;
+  }
+  
+  .quest-card.is-clickable {
+    cursor: pointer;
+    transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  
+  .quest-card.is-clickable:hover {
+    transform: translateY(-1px);
+    border-color: #4fc3f7;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+  }
+  
+  .quest-card.is-clickable:hover .quest-name {
+    color: #4fc3f7;
+  }
+  
+  @media screen and (max-width: 768px) {
+    .slot-row {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+    .slot-left {
+      width: 100%;
+      flex: none;
+    }
+    .slot-right {
+      max-width: 100%;
+      width: 100%;
+      align-items: flex-start;
+      padding-left: 34px;
+      box-sizing: border-box;
+    }
+    .slot-right .slot-tag {
+      text-align: left;
+    }
+  }
+
+ /* 変更履歴：【追加】・【変更】・【修正】セクション分け */
+.changelog-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.changelog-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.changelog-section-label {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 5px;
+  letter-spacing: 0.3px;
+}
+
+.changelog-section-label.is-added {
+  background: rgba(34, 197, 94, 0.16);
+  color: #86efac;
+  border: 1px solid rgba(74, 222, 128, 0.4);
+}
+
+.changelog-section-label.is-changed {
+  background: rgba(251, 191, 36, 0.16);
+  color: #fde047;
+  border: 1px solid rgba(251, 191, 36, 0.4);
+}
+
+.changelog-section-label.is-fixed {
+  background: rgba(248, 113, 113, 0.16);
+  color: #fca5a5;
+  border: 1px solid rgba(248, 113, 113, 0.4);
 }

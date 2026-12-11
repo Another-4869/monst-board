@@ -3,7 +3,10 @@ import './style.css';
 
 import CharacterTab from './components/CharacterTab';
 import WakuwakuTab from './components/WakuwakuTab';
-import FormationTab, { parseFormationQuests } from './components/FormationTab';
+import FormationTab, {
+  parseFormationQuests,
+  detectFallbackAttr,
+} from './components/FormationTab';
 import OrbTab from './components/OrbTab';
 import TodoTab from './components/TodoTab';
 import DailyLogTab, {
@@ -94,11 +97,14 @@ const buildTabUrl = (tabId) => {
   return slug ? `${base}#${slug}` : base;
 };
 
+const getTabNavInfo = (tabId) => {
+  if (tabId === '変更履歴') return { icon: '🕒', label: '変更履歴' };
+  return NAV_ITEMS.find((item) => item.id === tabId) || NAV_ITEMS[0];
+};
+
 const getTabDisplayLabel = (tabId) => {
   if (!tabId) return '';
-  if (tabId === '変更履歴') return '変更履歴';
-  const found = NAV_ITEMS.find((item) => item.id === tabId);
-  return found ? found.label : tabId;
+  return getTabNavInfo(tabId).label;
 };
 
 // イベント予定シートの日時文字列をDateへ変換するヘルパー
@@ -168,7 +174,7 @@ export default function App() {
   // ホーム画面から開くイベント詳細モーダル用
   const [selectedHomeEvent, setSelectedHomeEvent] = useState(null);
   const [isSavingHomeManualDone, setIsSavingHomeManualDone] = useState(false);
-  // ホーム画面の絶級降臨カードから開く編成モーダル用
+  // ホーム画面・編成タブ共通のクエスト詳細＆編成確認モーダル用
   const [selectedHomeAdventQuest, setSelectedHomeAdventQuest] = useState(null);
 
   const API_URL =
@@ -323,6 +329,15 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  // タブに応じてページタイトル（ブラウザタブ名＆戻る長押し履歴）を更新
+  useEffect(() => {
+    const nav = getTabNavInfo(activeTab);
+    document.title =
+      activeTab === 'ホーム'
+        ? 'モンスト管理ボード'
+        : `${nav.icon} ${nav.label} | モンスト管理ボード`;
+  }, [activeTab]);
 
   // ESCキーでホームのイベント詳細モーダルを閉じる
   useEffect(() => {
@@ -492,6 +507,73 @@ export default function App() {
       quests,
     };
   }, [sheetData, parsedFormations, adventCollectionIndex]);
+
+  // 編成タブのカードタップ時に詳細モーダルを開く（絶級なら運極・降臨日も自動連携）
+  const handleOpenFormationQuest = (quest, relatedFormations) => {
+    const excludedCats = [
+      '星墓',
+      '天魔',
+      '禁忌',
+      '未開',
+      '覇者',
+      '神殿',
+      'ノマクエ',
+      '守護獣',
+      '試練',
+      '庭園',
+      '書庫',
+      'コラボ',
+    ];
+    const isNonAdvent =
+      excludedCats.some((kw) => String(quest.category || '').includes(kw)) ||
+      String(quest.questName || '').includes('星墓');
+
+    const colInfo = isNonAdvent
+      ? null
+      : findAdventCollectionInfo(
+          quest.questName,
+          quest.category,
+          adventCollectionIndex
+        );
+
+    // 降臨履歴から直近の降臨日（開催中＞今後の直近＞過去の最新）を取得
+    let dayLabel = '';
+    if (!isNonAdvent) {
+      const historyDays = parseAdventHistorySheet(
+        sheetData ? sheetData['降臨履歴'] : null
+      );
+      const matchedDays = historyDays.filter((d) =>
+        (d.quests || []).some((q) => q.name === quest.questName)
+      );
+      if (matchedDays.length > 0) {
+        const nowMs = Date.now();
+        const picked =
+          matchedDays.find((d) => d.startMs <= nowMs && nowMs <= d.endMs) ||
+          matchedDays.find((d) => d.endMs >= nowMs) ||
+          matchedDays[matchedDays.length - 1];
+        if (picked) dayLabel = picked.label;
+      }
+    }
+
+    const fallbackAttr = detectFallbackAttr(quest.questName, quest.slots || []);
+    const resolvedAttr =
+      (colInfo && colInfo.attr) ||
+      quest.attr ||
+      (fallbackAttr !== 'default' ? fallbackAttr : '');
+
+    setSelectedHomeAdventQuest({
+      name: quest.questName,
+      difficulty: quest.category,
+      dayLabel,
+      slots: colInfo ? colInfo.slots : [],
+      unkyokuCount: colInfo ? colInfo.unkyokuCount : 0,
+      maxCount: colInfo ? colInfo.maxCount : 0,
+      inProgressSlots: colInfo ? colInfo.inProgressSlots : [],
+      luckTier: colInfo ? colInfo.luckTier : 'none',
+      attr: resolvedAttr,
+      formations: relatedFormations,
+    });
+  };
 
   // ホーム画面用のサマリー＆統合タイムライン（ToDo＋イベント）抽出
   const dashboardStats = useMemo(() => {
@@ -1241,13 +1323,6 @@ export default function App() {
           onToggleManualDone={handleToggleHomeEventDone}
           isSaving={isSavingHomeManualDone}
         />
-
-        {/* ホーム画面用 絶級降臨の編成確認モーダル */}
-        <QuestFormationModal
-          questInfo={selectedHomeAdventQuest}
-          onClose={() => setSelectedHomeAdventQuest(null)}
-          onJumpToFormation={() => handleSelectTab('編成')}
-        />
       </div>
     );
   };
@@ -1269,7 +1344,12 @@ export default function App() {
       case '実':
         return <WakuwakuTab wakuData={sheetData['実']} />;
       case '編成':
-        return <FormationTab data={sheetData['編成']} />;
+        return (
+          <FormationTab
+            data={sheetData['編成']}
+            onSelectQuest={handleOpenFormationQuest}
+          />
+        );
       case 'オーブ':
         return <OrbTab data={sheetData['オーブ推移'] || sheetData['オーブ']} />;
       case '日別記録':
@@ -1306,11 +1386,7 @@ export default function App() {
     }
   };
 
-  const currentNav =
-    activeTab === '変更履歴'
-      ? { icon: '🕒', label: '変更履歴' }
-      : NAV_ITEMS.find((item) => item.id === activeTab) || NAV_ITEMS[0];
-
+  const currentNav = getTabNavInfo(activeTab);
   const canGoBack = historyState.idx > 0;
   const prevTabLabel = getTabDisplayLabel(historyState.prevTab);
 
@@ -1441,6 +1517,12 @@ export default function App() {
       )}
 
       <main className="tab-content">{renderTabContent()}</main>
+
+      {/* ホーム画面・編成タブ共通：クエスト詳細＆編成確認モーダル */}
+      <QuestFormationModal
+        questInfo={selectedHomeAdventQuest}
+        onClose={() => setSelectedHomeAdventQuest(null)}
+      />
     </div>
   );
 }

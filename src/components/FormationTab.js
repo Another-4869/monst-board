@@ -137,7 +137,7 @@ export function parseFormationQuests(data) {
   return quests;
 }
 
-export default function FormationTab({ data }) {
+export default function FormationTab({ data, onSelectQuest }) {
   const [selectedCategory, setSelectedCategory] = useState('すべて');
   const [searchTerm, setSearchTerm] = useState('');
   const [hideEmptyQuests, setHideEmptyQuests] = useState(true);
@@ -195,6 +195,24 @@ export default function FormationTab({ data }) {
     setSelectedCategory('すべて');
     setHideEmptyQuests(true);
     setShowHiddenQuests(false);
+  };
+
+  const handleOpenQuestDetail = (quest) => {
+    if (typeof onSelectQuest !== 'function') return;
+    // 同カテゴリ・同クエスト名の編成を非表示（過去編成）も含めてまとめる
+    const relatedFormations = quests
+      .filter(
+        (q) =>
+          q.category === quest.category &&
+          q.questName === quest.questName &&
+          q.slots.some((s) => s.charName !== '')
+      )
+      .sort((a, b) => Number(b.isVisible) - Number(a.isVisible));
+
+    onSelectQuest(
+      quest,
+      relatedFormations.length > 0 ? relatedFormations : [quest]
+    );
   };
 
   return (
@@ -289,11 +307,23 @@ export default function FormationTab({ data }) {
         {filteredQuests.map((quest) => {
           const attr =
             quest.attr || detectFallbackAttr(quest.questName, quest.slots);
+          const isClickable = typeof onSelectQuest === 'function';
           return (
             <div
               key={quest.id}
-              className={`quest-card quest-attr-${attr}`}
+              role={isClickable ? 'button' : undefined}
+              tabIndex={isClickable ? 0 : undefined}
+              className={`quest-card quest-attr-${attr} ${
+                isClickable ? 'is-clickable' : ''
+              }`}
               style={!quest.isVisible ? { opacity: 0.6 } : {}}
+              onClick={() => handleOpenQuestDetail(quest)}
+              onKeyDown={(e) => {
+                if (isClickable && (e.key === 'Enter' || e.key === ' ')) {
+                  e.preventDefault();
+                  handleOpenQuestDetail(quest);
+                }
+              }}
             >
               <div className="quest-card-header">
                 <div className="quest-title-group">
