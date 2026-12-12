@@ -1,16 +1,28 @@
 // 厳選タブ（わくわくの実テーブル）
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   matchesMultiSearch,
   hasEffectiveSearchQuery,
 } from '../utils/searchHelper';
 import FilterAccordion from './FilterAccordion';
 
-export default function WakuwakuTab({ wakuData }) {
+export default function WakuwakuTab({ wakuData, initialSearch = null }) {
   const [wakuSearchTerm, setWakuSearchTerm] = useState('');
   const [filterAccounts, setFilterAccounts] = useState([]);
   const [hideEmptyFruits, setHideEmptyFruits] = useState(false);
+
+  const lastAppliedNonceRef = useRef(null);
+
+  // 全ページ検索からの検索語引き継ぎ
+  useEffect(() => {
+    if (!initialSearch || !initialSearch.query) return;
+    if (lastAppliedNonceRef.current === initialSearch.nonce) return;
+    lastAppliedNonceRef.current = initialSearch.nonce;
+    setWakuSearchTerm(initialSearch.query);
+    setFilterAccounts([]);
+    setHideEmptyFruits(false);
+  }, [initialSearch]);
 
   if (!wakuData || wakuData.length === 0)
     return <div>データがありません。</div>;
@@ -24,15 +36,36 @@ export default function WakuwakuTab({ wakuData }) {
 
   const hasSearch = hasEffectiveSearchQuery(wakuSearchTerm);
 
-  // 1. 先に「表示されるキャラ（行）」を絞り込む
+  // 1. 先に「表示されるキャラ（行）」を絞り込む（キャラ名・No.・所持アカウントの実内容に対応）
   const filteredRows = wakuData.filter((row, rIdx) => {
     if (rIdx === 0 || row[0] === 9999 || (!row[0] && !row[1] && !row[2]))
       return false;
 
-    const charNo = row[0] !== null && row[0] !== undefined ? row[0].toString() : '';
+    const charNo =
+      row[0] !== null && row[0] !== undefined ? row[0].toString() : '';
     const charName = row[2] ? row[2].toString() : '';
-    if (hasSearch && !matchesMultiSearch(`${charNo} ${charName}`, wakuSearchTerm)) {
-      return false;
+
+    if (hasSearch) {
+      let fruitTexts = '';
+      for (let c = 3; c <= 18; c++) {
+        const statusIndex = c + 16;
+        const isOwned =
+          row[statusIndex] === true ||
+          row[statusIndex] === 1 ||
+          row[statusIndex] === 'TRUE';
+        if (isOwned && row[c] !== null && row[c] !== undefined) {
+          const text = row[c].toString().trim();
+          if (text) fruitTexts += ` ${text}`;
+        }
+      }
+      if (
+        !matchesMultiSearch(
+          `${charNo} ${charName}${fruitTexts}`,
+          wakuSearchTerm
+        )
+      ) {
+        return false;
+      }
     }
 
     // 手動アカウント選択の判定（選んだアカウントすべてが持っているキャラだけ残す）
@@ -142,12 +175,13 @@ export default function WakuwakuTab({ wakuData }) {
         activeCount={activeFilterCount}
         summary={`${filteredRows.length} 体`}
         onReset={handleResetFilters}
+        openSignal={initialSearch?.nonce || null}
       >
         <input
           type="text"
           className="search-input"
           style={{ marginBottom: '12px' }}
-          placeholder="キャラ名・No.で検索（,区切りで複数 例: 大典太光世,三日月宗近）..."
+          placeholder="キャラ名・No.・実で検索（,区切りで複数 例: 大典太光世,速必）..."
           value={wakuSearchTerm}
           onChange={(e) => setWakuSearchTerm(e.target.value)}
         />

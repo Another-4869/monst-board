@@ -1,6 +1,6 @@
 // 共通部品：折りたたみ式フィルター
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 
 export default function FilterAccordion({
   title = '検索・絞り込み',
@@ -10,6 +10,7 @@ export default function FilterAccordion({
   className = '',
   defaultOpenDesktop = true,
   defaultOpenMobile = false,
+  openSignal = null,
   children,
 }) {
   // PCはデフォルト開・スマホ（768px以下）はデフォルト閉
@@ -17,6 +18,13 @@ export default function FilterAccordion({
     if (typeof window === 'undefined') return defaultOpenDesktop;
     return window.innerWidth <= 768 ? defaultOpenMobile : defaultOpenDesktop;
   });
+
+  // 全ページ検索からジャンプした際にフィルターを自動で開く
+  useEffect(() => {
+    if (openSignal) {
+      setIsOpen(true);
+    }
+  }, [openSignal]);
 
   return (
     <div

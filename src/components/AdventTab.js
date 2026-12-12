@@ -1,10 +1,14 @@
 // 降臨タブ（絶級スケジュール・履歴・編成モーダル）
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   parseFormationQuests,
   detectFallbackAttr,
 } from './FormationTab';
+import {
+  matchesMultiSearch,
+  hasEffectiveSearchQuery,
+} from '../utils/searchHelper';
 import FilterAccordion from './FilterAccordion';
 
 const DIFFICULTIES = ['すべて', '滅絶', '黎絶', '轟絶', '爆絶'];
@@ -474,7 +478,7 @@ export function getCurrentAdventDay(days, nowMs = Date.now()) {
   return { day: days[days.length - 1], isLive: false };
 }
 
-// 降臨クエストの編成確認モーダル（ホーム画面・降臨タブ共通）
+// 降臨クエストの編成確認モーダル（ホーム画面・降臨タブ・編成タブ・全ページ検索共通）
 export function QuestFormationModal({ questInfo, onClose }) {
   useEffect(() => {
     if (!questInfo) return;
@@ -675,6 +679,7 @@ export default function AdventTab({
   collectionData,
   updatedAt,
   formationData,
+  initialSearch = null,
 }) {
   const [selectedDiff, setSelectedDiff] = useState('すべて');
   const [searchTerm, setSearchTerm] = useState('');
@@ -683,6 +688,21 @@ export default function AdventTab({
   const [hideEndedDays, setHideEndedDays] = useState(true);
   const [pastVisibleCount, setPastVisibleCount] = useState(30);
   const [selectedQuestModal, setSelectedQuestModal] = useState(null);
+
+  const lastAppliedNonceRef = useRef(null);
+
+  // 全ページ検索からの検索語引き継ぎ（過去履歴も含めて表示）
+  useEffect(() => {
+    if (!initialSearch || !initialSearch.query) return;
+    if (lastAppliedNonceRef.current === initialSearch.nonce) return;
+    lastAppliedNonceRef.current = initialSearch.nonce;
+    setSearchTerm(initialSearch.query);
+    setSelectedDiff('すべて');
+    setOnlyWithFormation(false);
+    setOnlyUnfinished(false);
+    setHideEndedDays(false);
+    setPastVisibleCount(30);
+  }, [initialSearch]);
 
   const parsedDays = useMemo(
     () => parseAdventHistorySheet(historyData),
@@ -707,7 +727,7 @@ export default function AdventTab({
   );
 
   const { upcomingDays, pastDays } = useMemo(() => {
-    const qLower = searchTerm.trim().toLowerCase();
+    const hasSearch = hasEffectiveSearchQuery(searchTerm);
     const upcoming = [];
     const past = [];
 
@@ -755,10 +775,11 @@ export default function AdventTab({
             return false;
           }
           if (
-            qLower &&
-            !q.name.toLowerCase().includes(qLower) &&
-            !q.difficulty.includes(qLower) &&
-            !day.label.toLowerCase().includes(qLower)
+            hasSearch &&
+            !matchesMultiSearch(
+              `${q.name} ${q.difficulty} ${day.label}`,
+              searchTerm
+            )
           ) {
             return false;
           }
@@ -798,7 +819,7 @@ export default function AdventTab({
   ]);
 
   const activeFilterCount =
-    (searchTerm.trim() !== '' ? 1 : 0) +
+    (hasEffectiveSearchQuery(searchTerm) ? 1 : 0) +
     (selectedDiff !== 'すべて' ? 1 : 0) +
     (onlyUnfinished ? 1 : 0) +
     (onlyWithFormation ? 1 : 0);
@@ -970,12 +991,13 @@ export default function AdventTab({
         summary={summaryLabel}
         onReset={handleResetFilters}
         className="advent-filter-box"
+        openSignal={initialSearch?.nonce || null}
       >
         <input
           type="text"
           className="search-input"
           style={{ marginBottom: '10px' }}
-          placeholder="クエスト名・日付で検索（例: フィロソフィア、イプエクティ）..."
+          placeholder="クエスト名・日付で検索（,区切りで複数 例: フィロソフィア,イプエクティ）..."
           value={searchTerm}
           onChange={(e) => {
             setSearchTerm(e.target.value);
@@ -1050,7 +1072,7 @@ export default function AdventTab({
         <div className="advent-day-list">
           {upcomingDays.map(renderDayCard)}
 
-          {hideEndedDays && searchTerm.trim() !== '' && pastDays.length > 0 && (
+          {hideEndedDays && hasEffectiveSearchQuery(searchTerm) && pastDays.length > 0 && (
             <div className="advent-past-hint-bar">
               <span>
                 💡 過去の降臨履歴にも <strong>{pastDays.length}日分</strong>{' '}

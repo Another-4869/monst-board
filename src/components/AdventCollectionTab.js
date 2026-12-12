@@ -1,6 +1,6 @@
 // 降臨運極状況タブ（降臨集めシート連携）
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   parseFormationQuests,
   detectFallbackAttr,
@@ -112,7 +112,7 @@ const matchesQuery = (haystack, rawQuery) => {
   });
 };
 
-// 「降臨集め」シートを配列に変換（App.jsのサマリー表示でも利用）
+// 「降臨集め」シートを配列に変換（App.jsのサマリー表示・全ページ検索でも利用）
 export function parseAdventCollectionRows(rows) {
   if (!Array.isArray(rows) || rows.length <= 1) return [];
 
@@ -148,8 +148,8 @@ export function parseAdventCollectionRows(rows) {
   return list;
 }
 
-// 降臨キャラ詳細モーダル（「キャラ」ページ・スケジュールモーダルと統一感のあるUI）
-function CollectionDetailModal({ item, formations = [], onClose }) {
+// 降臨キャラ詳細モーダル（降臨運極状況タブ＆全ページ検索モーダルの両方で使用）
+export function CollectionDetailModal({ item, formations = [], onClose }) {
   useEffect(() => {
     if (!item) return;
     const onKeyDown = (e) => {
@@ -413,7 +413,11 @@ function CollectionDetailModal({ item, formations = [], onClose }) {
   );
 }
 
-export default function AdventCollectionTab({ data, formationData }) {
+export default function AdventCollectionTab({
+  data,
+  formationData,
+  initialSearch = null,
+}) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('すべて');
   const [selectedSource, setSelectedSource] = useState('すべて');
@@ -422,6 +426,21 @@ export default function AdventCollectionTab({ data, formationData }) {
   const [sortMode, setSortMode] = useState('no-asc');
   const [visibleCount, setVisibleCount] = useState(200);
   const [selectedDetailItem, setSelectedDetailItem] = useState(null);
+
+  const lastAppliedNonceRef = useRef(null);
+
+  // 全ページ検索からの検索語引き継ぎ
+  useEffect(() => {
+    if (!initialSearch || !initialSearch.query) return;
+    if (lastAppliedNonceRef.current === initialSearch.nonce) return;
+    lastAppliedNonceRef.current = initialSearch.nonce;
+    setSearchTerm(initialSearch.query);
+    setStatusFilter('すべて');
+    setSelectedSource('すべて');
+    setSelectedAttr('すべて');
+    setSelectedDiff('すべて');
+    setVisibleCount(200);
+  }, [initialSearch]);
 
   const items = useMemo(() => parseAdventCollectionRows(data), [data]);
 
@@ -827,6 +846,7 @@ export default function AdventCollectionTab({ data, formationData }) {
         summary={`${filteredItems.length.toLocaleString()} 体`}
         onReset={handleResetFilters}
         className="collection-filter-box"
+        openSignal={initialSearch?.nonce || null}
       >
         <div className="collection-search-row">
           <input

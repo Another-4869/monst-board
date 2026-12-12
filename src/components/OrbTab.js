@@ -94,6 +94,63 @@ const resolveAccountsFromTarget = (rawTarget) => {
   return ACCOUNT_ORDER.filter((a) => resolved.has(a));
 };
 
+// 7行目以降のオーブ増減履歴をパース（OrbTab・全ページ検索で共通利用）
+export function parseOrbHistoryLogs(data) {
+  if (!Array.isArray(data) || data.length < 6) return [];
+
+  const logs = [];
+  for (let i = 6; i < data.length; i++) {
+    const row = data[i];
+    if (!row) continue;
+
+    const date = formatOrbDate(row[0]);
+    const dateKey = toIsoDateKey(date);
+    const target =
+      row[1] !== null && row[1] !== undefined ? row[1].toString().trim() : '';
+    const diffRaw = row[2];
+    const balanceRaw = row[3];
+    const category = row[4] ? row[4].toString().trim() : '';
+    const note = row[5] ? row[5].toString().trim() : '';
+
+    if (
+      !date &&
+      !target &&
+      (diffRaw === '' || diffRaw === null) &&
+      !category
+    ) {
+      continue;
+    }
+
+    const parsedDiff =
+      diffRaw !== null && diffRaw !== undefined && diffRaw !== ''
+        ? Number(diffRaw)
+        : 0;
+    const diff = isNaN(parsedDiff) ? 0 : parsedDiff;
+
+    const parsedBalance =
+      balanceRaw !== null && balanceRaw !== undefined && balanceRaw !== ''
+        ? Number(balanceRaw)
+        : null;
+    const balance =
+      parsedBalance !== null && !isNaN(parsedBalance) ? parsedBalance : null;
+
+    const accounts = resolveAccountsFromTarget(target);
+
+    logs.push({
+      id: i,
+      date,
+      dateKey,
+      target,
+      accounts,
+      diff,
+      balance,
+      category,
+      note,
+    });
+  }
+  return logs;
+}
+
 const calcInclusiveDays = (startIso, endIso) => {
   if (!startIso || !endIso) return 0;
   const s = new Date(`${startIso}T00:00:00`);
@@ -161,7 +218,7 @@ const getPresetDateRange = (presetId) => {
   }
 };
 
-export default function OrbTab({ data }) {
+export default function OrbTab({ data, initialSearch = null }) {
   // サブタブ切替（'history': 増減履歴 / 'analytics': 期間集計・ランキング）
   const [viewMode, setViewMode] = useState('history');
 
@@ -188,6 +245,24 @@ export default function OrbTab({ data }) {
   const [rankingLimit, setRankingLimit] = useState(10);
 
   const catDropdownRef = useRef(null);
+  const lastAppliedNonceRef = useRef(null);
+
+  // 全ページ検索からの検索語引き継ぎ（増減履歴タブへ切り替え＋全期間・全対象で絞り込み）
+  useEffect(() => {
+    if (!initialSearch || !initialSearch.query) return;
+    if (lastAppliedNonceRef.current === initialSearch.nonce) return;
+    lastAppliedNonceRef.current = initialSearch.nonce;
+    setViewMode('history');
+    setSearchTerm(initialSearch.query);
+    setSelectedTargets([]);
+    setSelectedCategory('すべて');
+    setDiffSignFilter('all');
+    setStartDate('');
+    setEndDate('');
+    setActivePreset('all');
+    setIsCatOpen(false);
+    setVisibleCount(50);
+  }, [initialSearch]);
 
   useEffect(() => {
     if (!isCatOpen) return;
@@ -253,64 +328,8 @@ export default function OrbTab({ data }) {
     return { accountList: list, totalOrbs: total };
   }, [data]);
 
-  // 2. 7行目以降から履歴データを抽出（展開済みアカウント配列＆日付キーを付与）
-  const baseLogs = useMemo(() => {
-    if (!data || data.length < 6) return [];
-
-    const logs = [];
-    for (let i = 6; i < data.length; i++) {
-      const row = data[i];
-      if (!row) continue;
-
-      const date = formatOrbDate(row[0]);
-      const dateKey = toIsoDateKey(date);
-      const target =
-        row[1] !== null && row[1] !== undefined
-          ? row[1].toString().trim()
-          : '';
-      const diffRaw = row[2];
-      const balanceRaw = row[3];
-      const category = row[4] ? row[4].toString().trim() : '';
-      const note = row[5] ? row[5].toString().trim() : '';
-
-      if (
-        !date &&
-        !target &&
-        (diffRaw === '' || diffRaw === null) &&
-        !category
-      ) {
-        continue;
-      }
-
-      const parsedDiff =
-        diffRaw !== null && diffRaw !== undefined && diffRaw !== ''
-          ? Number(diffRaw)
-          : 0;
-      const diff = isNaN(parsedDiff) ? 0 : parsedDiff;
-
-      const parsedBalance =
-        balanceRaw !== null && balanceRaw !== undefined && balanceRaw !== ''
-          ? Number(balanceRaw)
-          : null;
-      const balance =
-        parsedBalance !== null && !isNaN(parsedBalance) ? parsedBalance : null;
-
-      const accounts = resolveAccountsFromTarget(target);
-
-      logs.push({
-        id: i,
-        date,
-        dateKey,
-        target,
-        accounts,
-        diff,
-        balance,
-        category,
-        note,
-      });
-    }
-    return logs;
-  }, [data]);
+  // 2. 7行目以降から履歴データを抽出
+  const baseLogs = useMemo(() => parseOrbHistoryLogs(data), [data]);
 
   const historyLogs = useMemo(
     () => (newestFirst ? [...baseLogs].reverse() : baseLogs),
@@ -1227,6 +1246,7 @@ export default function OrbTab({ data }) {
             activeCount={activeFilterCount}
             summary={`${filteredLogs.length.toLocaleString()} 件`}
             onReset={handleResetFilters}
+            openSignal={initialSearch?.nonce || null}
           >
             <div className="orb-search-bar-row">
               <input

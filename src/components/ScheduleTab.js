@@ -1,6 +1,6 @@
 // イベント予定タブ（カレンダー・ガントチャート）
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { parseDailyDate } from './DailyLogTab';
 import {
   matchesMultiSearch,
@@ -120,6 +120,162 @@ export function formatEventDateTime(d) {
   return `${y}/${m}/${day} ${hh}:${mm}`;
 }
 
+// 「ToDo」シートから日付別・No.別マップを構築（ScheduleTab・全ページ検索で共通利用）
+function parseScheduleTodos(todoRows) {
+  const rows = Array.isArray(todoRows) ? todoRows : [];
+  if (rows.length < 3) return { todosByDate: {}, todosByNo: {} };
+
+  const byDate = {};
+  const byNo = {};
+
+  for (let i = 2; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row) continue;
+
+    const noStr =
+      row[0] !== null && row[0] !== undefined ? String(row[0]).trim() : '';
+    const title = row[8] ? String(row[8]).trim() : '';
+    if (!title && !noStr) continue;
+
+    const status = row[9] ? String(row[9]).trim() : '未着手';
+    const doneDate = row[3];
+    const isDone =
+      status === '完了' ||
+      (doneDate !== '' && doneDate !== null && doneDate !== undefined);
+
+    const rawDue = row[2];
+    const deadline =
+      rawDue && String(rawDue).trim() !== '無期限'
+        ? parseSheetDate(rawDue)
+        : null;
+
+    const todoObj = {
+      id: `todo-${i}`,
+      no: noStr,
+      title,
+      deadline,
+      category: row[7] ? String(row[7]).trim() : '',
+      target:
+        row[6] !== null && row[6] !== undefined ? String(row[6]).trim() : '',
+      status,
+      isDone,
+    };
+
+    if (noStr) {
+      byNo[noStr] = todoObj;
+    }
+
+    if (!isDone && title && deadline) {
+      const dKey = toDateKey(deadline);
+      if (!byDate[dKey]) byDate[dKey] = [];
+      byDate[dKey].push(todoObj);
+    }
+  }
+
+  return { todosByDate: byDate, todosByNo: byNo };
+}
+
+// 「イベント予定」シートから公式イベント一覧を構築（ScheduleTab・全ページ検索で共通利用）
+export function parseOfficialScheduleEvents(sheets, externalTodosByNo = null) {
+  const safeSheets = sheets || {};
+  const rows = safeSheets['イベント予定'] || [];
+  if (rows.length < 2) return { officialEvents: [], lastFetchedText: '' };
+
+  const todosByNo =
+    externalTodosByNo || parseScheduleTodos(safeSheets['ToDo']).todosByNo;
+  const manualDoneSet = new Set(
+    Array.isArray(safeSheets._manualDoneEvents)
+      ? safeSheets._manualDoneEvents
+      : []
+  );
+
+  const colMap = resolveEventColMap(rows[0]);
+  const list = [];
+  let latestFetched = '';
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+    if (!row || !row[colMap.title]) continue;
+    const category = String(row[colMap.category] || 'その他').trim();
+    const title = String(row[colMap.title] || '').trim();
+    const start = parseSheetDate(row[colMap.start]);
+    const end = parseSheetDate(row[colMap.end]);
+    const url = String(row[colMap.url] || '').trim();
+    const fetched = parseSheetDate(row[colMap.fetched]);
+    const groupName = String(row[colMap.groupName] || '').trim();
+    const attrColor = String(row[colMap.attrColor] || '').trim();
+    const rawCheck = row[colMap.todoCheck];
+    const todoChecked =
+      rawCheck === true || String(rawCheck || '').trim().toUpperCase() === 'TRUE';
+    const rawLinkedNo = row[colMap.todoNo];
+    const linkedNoRaw =
+      rawLinkedNo !== null && rawLinkedNo !== undefined
+        ? String(rawLinkedNo).trim()
+        : '';
+
+    if (!start || !end) continue;
+
+    if (fetched) {
+      const fStr = formatEventDateTime(fetched);
+      if (!latestFetched || fStr > latestFetched) latestFetched = fStr;
+    }
+
+    const linkedNos = linkedNoRaw
+      ? linkedNoRaw
+          .split(/[,、\s]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+    const linkedTodos = linkedNos.map((n) => todosByNo[n]).filter(Boolean);
+
+    const doneKey = buildEventDoneKey(false, title, start, end);
+    const isManualDone = manualDoneSet.has(doneKey);
+
+    let todoState = 'none';
+    let todoStatusLabel = '';
+    let isTodoDone = false;
+
+    if (linkedTodos.length > 0 && linkedTodos.every((t) => t.isDone)) {
+      todoState = 'done';
+      todoStatusLabel = '完了';
+      isTodoDone = true;
+    } else if (isManualDone) {
+      todoState = 'done';
+      todoStatusLabel = '完了済';
+    } else if (linkedTodos.length > 0) {
+      todoState = 'active';
+      todoStatusLabel = linkedTodos.some((t) => t.status === '対応中')
+        ? '対応中'
+        : 'ToDo';
+    } else if (todoChecked) {
+      todoState = 'pending';
+      todoStatusLabel = 'ToDo';
+    }
+
+    list.push({
+      id: `official-${i}`,
+      doneKey,
+      category: CATEGORIES.some((c) => c.key === category) ? category : 'その他',
+      title,
+      start,
+      end,
+      url,
+      groupName,
+      attrColor,
+      sourceLabel: '公式発表',
+      isPeriodic: false,
+      todoChecked,
+      linkedTodos,
+      todoState,
+      todoStatusLabel,
+      isTodoDone,
+      isManualDone,
+    });
+  }
+
+  return { officialEvents: list, lastFetchedText: latestFetched };
+}
+
 function getCategoryColorClass(category) {
   const found = CATEGORIES.find((c) => c.key === category);
   return found ? found.colorClass : 'cat-other';
@@ -146,7 +302,7 @@ function renderTodoLinkBadgeHelper(todoState, todoStatusLabel) {
   return null;
 }
 
-// 共通イベント詳細モーダル（イベント予定タブ＆ホーム画面の両方で使用）
+// 共通イベント詳細モーダル（イベント予定タブ＆ホーム画面＆全ページ検索で使用）
 export function EventDetailModal({
   event,
   onClose,
@@ -324,7 +480,12 @@ function calcHalfDayRange(evStart, evEnd, rangeStartDate, totalDays) {
   };
 }
 
-export default function ScheduleTab({ allData, data, onToggleManualDone }) {
+export default function ScheduleTab({
+  allData,
+  data,
+  onToggleManualDone,
+  initialSearch = null,
+}) {
   const sheets = allData || data || {};
 
   // PCは週表示、スマホ幅（768px未満）は自動で日表示スタート
@@ -345,6 +506,24 @@ export default function ScheduleTab({ allData, data, onToggleManualDone }) {
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [selectedTodoDay, setSelectedTodoDay] = useState(null);
   const [isSavingManualDone, setIsSavingManualDone] = useState(false);
+
+  const lastAppliedNonceRef = useRef(null);
+
+  // 全ページ検索からの検索語引き継ぎ（全期間検索ビューを自動表示）
+  useEffect(() => {
+    if (!initialSearch || !initialSearch.query) return;
+    if (lastAppliedNonceRef.current === initialSearch.nonce) return;
+    lastAppliedNonceRef.current = initialSearch.nonce;
+    setSearchQuery(initialSearch.query);
+    setEnabledCats({
+      クエスト: true,
+      'イベント/コラボ': true,
+      ガチャ: true,
+      キャンペーン: true,
+      その他: true,
+    });
+    setHideDoneEvents(false);
+  }, [initialSearch]);
 
   // GASと同期される手動完了キーのSet
   const manualDoneSet = useMemo(() => {
@@ -399,150 +578,16 @@ export default function ScheduleTab({ allData, data, onToggleManualDone }) {
   }, [visibleDays]);
 
   // 0. 「ToDo」シートを全件読み込み（日付別マップ＋No.別マップを同時構築）
-  const { todosByDate, todosByNo } = useMemo(() => {
-    const rows = sheets['ToDo'] || [];
-    if (rows.length < 3) return { todosByDate: {}, todosByNo: {} };
-
-    const byDate = {};
-    const byNo = {};
-
-    for (let i = 2; i < rows.length; i++) {
-      const row = rows[i];
-      if (!row) continue;
-
-      const noStr =
-        row[0] !== null && row[0] !== undefined ? String(row[0]).trim() : '';
-      const title = row[8] ? String(row[8]).trim() : '';
-      if (!title && !noStr) continue;
-
-      const status = row[9] ? String(row[9]).trim() : '未着手';
-      const doneDate = row[3];
-      const isDone =
-        status === '完了' ||
-        (doneDate !== '' && doneDate !== null && doneDate !== undefined);
-
-      const rawDue = row[2];
-      const deadline =
-        rawDue && String(rawDue).trim() !== '無期限'
-          ? parseSheetDate(rawDue)
-          : null;
-
-      const todoObj = {
-        id: `todo-${i}`,
-        no: noStr,
-        title,
-        deadline,
-        category: row[7] ? String(row[7]).trim() : '',
-        target:
-          row[6] !== null && row[6] !== undefined ? String(row[6]).trim() : '',
-        status,
-        isDone,
-      };
-
-      if (noStr) {
-        byNo[noStr] = todoObj;
-      }
-
-      if (!isDone && title && deadline) {
-        const dKey = toDateKey(deadline);
-        if (!byDate[dKey]) byDate[dKey] = [];
-        byDate[dKey].push(todoObj);
-      }
-    }
-
-    return { todosByDate: byDate, todosByNo: byNo };
-  }, [sheets]);
+  const { todosByDate, todosByNo } = useMemo(
+    () => parseScheduleTodos(sheets['ToDo']),
+    [sheets]
+  );
 
   // 1. 「イベント予定」シートから公式イベントを読み込み
-  const { officialEvents, lastFetchedText } = useMemo(() => {
-    const rows = sheets['イベント予定'] || [];
-    if (rows.length < 2) return { officialEvents: [], lastFetchedText: '' };
-
-    const colMap = resolveEventColMap(rows[0]);
-    const list = [];
-    let latestFetched = '';
-
-    for (let i = 1; i < rows.length; i++) {
-      const row = rows[i];
-      if (!row || !row[colMap.title]) continue;
-      const category = String(row[colMap.category] || 'その他').trim();
-      const title = String(row[colMap.title] || '').trim();
-      const start = parseSheetDate(row[colMap.start]);
-      const end = parseSheetDate(row[colMap.end]);
-      const url = String(row[colMap.url] || '').trim();
-      const fetched = parseSheetDate(row[colMap.fetched]);
-      const groupName = String(row[colMap.groupName] || '').trim();
-      const attrColor = String(row[colMap.attrColor] || '').trim();
-      const rawCheck = row[colMap.todoCheck];
-      const todoChecked =
-        rawCheck === true || String(rawCheck || '').trim().toUpperCase() === 'TRUE';
-      const rawLinkedNo = row[colMap.todoNo];
-      const linkedNoRaw =
-        rawLinkedNo !== null && rawLinkedNo !== undefined
-          ? String(rawLinkedNo).trim()
-          : '';
-
-      if (!start || !end) continue;
-
-      if (fetched) {
-        const fStr = formatEventDateTime(fetched);
-        if (!latestFetched || fStr > latestFetched) latestFetched = fStr;
-      }
-
-      const linkedNos = linkedNoRaw
-        ? linkedNoRaw
-            .split(/[,、\s]+/)
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : [];
-      const linkedTodos = linkedNos.map((n) => todosByNo[n]).filter(Boolean);
-
-      const doneKey = buildEventDoneKey(false, title, start, end);
-      const isManualDone = manualDoneSet.has(doneKey);
-
-      let todoState = 'none';
-      let todoStatusLabel = '';
-      let isTodoDone = false;
-
-      if (linkedTodos.length > 0 && linkedTodos.every((t) => t.isDone)) {
-        todoState = 'done';
-        todoStatusLabel = '完了';
-        isTodoDone = true;
-      } else if (isManualDone) {
-        todoState = 'done';
-        todoStatusLabel = '完了済';
-      } else if (linkedTodos.length > 0) {
-        todoState = 'active';
-        todoStatusLabel = linkedTodos.some((t) => t.status === '対応中')
-          ? '対応中'
-          : 'ToDo';
-      } else if (todoChecked) {
-        todoState = 'pending';
-        todoStatusLabel = 'ToDo';
-      }
-
-      list.push({
-        id: `official-${i}`,
-        doneKey,
-        category: CATEGORIES.some((c) => c.key === category) ? category : 'その他',
-        title,
-        start,
-        end,
-        url,
-        groupName,
-        attrColor,
-        sourceLabel: '公式発表',
-        isPeriodic: false,
-        todoChecked,
-        linkedTodos,
-        todoState,
-        todoStatusLabel,
-        isTodoDone,
-        isManualDone,
-      });
-    }
-    return { officialEvents: list, lastFetchedText: latestFetched };
-  }, [sheets, todosByNo, manualDoneSet]);
+  const { officialEvents, lastFetchedText } = useMemo(
+    () => parseOfficialScheduleEvents(sheets, todosByNo),
+    [sheets, todosByNo]
+  );
 
   // 2. 「予定」シートから定期イベを生成し、公式イベントと重複するサイクルは除外
   const periodicEvents = useMemo(() => {

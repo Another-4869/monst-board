@@ -1,6 +1,6 @@
 // 日別記録タブ（日ごとのグループ別タスク）
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import {
   matchesMultiSearch,
   hasEffectiveSearchQuery,
@@ -98,7 +98,7 @@ export function getTodayDateInfo() {
   };
 }
 
-export default function DailyLogTab({ data }) {
+export default function DailyLogTab({ data, initialSearch = null }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('ALL'); // 'ALL' or 0..4
   const [onlyMonstDay, setOnlyMonstDay] = useState(false);
@@ -107,7 +107,19 @@ export default function DailyLogTab({ data }) {
   const [futureWeeks, setFutureWeeks] = useState(2);
 
   const todayCardRef = useRef(null);
+  const lastAppliedNonceRef = useRef(null);
   const todayInfo = useMemo(() => getTodayDateInfo(), []);
+
+  // 全ページ検索からの検索語引き継ぎ
+  useEffect(() => {
+    if (!initialSearch || !initialSearch.query) return;
+    if (lastAppliedNonceRef.current === initialSearch.nonce) return;
+    lastAppliedNonceRef.current = initialSearch.nonce;
+    setSearchQuery(initialSearch.query);
+    setSelectedGroup('ALL');
+    setOnlyMonstDay(false);
+    setHideEmptyDays(false);
+  }, [initialSearch]);
 
   // ヘッダー（グループ名）と全行データを整形
   const { groupHeaders, allRows, todayRecord } = useMemo(() => {
@@ -334,6 +346,7 @@ export default function DailyLogTab({ data }) {
             : `${filteredRows.length} 日分`
         }
         onReset={handleResetFilters}
+        openSignal={initialSearch?.nonce || null}
       >
         <div className="orb-search-bar-row">
           <input

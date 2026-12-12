@@ -8,6 +8,23 @@ import {
 } from '../utils/searchHelper';
 import FilterAccordion from './FilterAccordion';
 
+const CUSTOM_GACHA_ORDER = [
+  '超獣神祭',
+  '激獣神祭',
+  '彩獣神祭',
+  'オリトラ',
+  'モンジェネ',
+  'モンコレDX',
+  '火限定',
+  '水限定',
+  '木限定',
+  '光限定',
+  '闇限定',
+  'αガチャ',
+  'コラボ',
+  '(空白)',
+];
+
 function normalizeName(str) {
   return String(str || '')
     .normalize('NFKC')
@@ -25,136 +42,146 @@ function isSameCharForFormation(slotCharName, targetCharName) {
   return sBase === t;
 }
 
-export default function CharacterTab({ data, wakuData, formationData }) {
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterAttr, setFilterAttr] = useState('すべて');
-  const [filterAccounts, setFilterAccounts] = useState([]);
-  const [gachaOptions, setGachaOptions] = useState([]);
-  const [selectedGachas, setSelectedGachas] = useState([]);
-  const [isGachaMenuOpen, setIsGachaMenuOpen] = useState(false);
-  const [isTwoCol, setIsTwoCol] = useState(true);
-  const [selectedChar, setSelectedChar] = useState(null);
+// 実シートから「図鑑No. / キャラ名 → アカウント別わくわくの実マップ」を構築
+export function buildWakuLookup(wakuData) {
+  const byNo = new Map();
+  const byName = new Map();
+  if (!wakuData || wakuData.length < 2) return { byNo, byName };
 
-  const gachaDropdownRef = useRef(null);
+  const wHeaders = wakuData[0] || [];
+  const maxFruitCol = Math.min(18, wHeaders.length - 1);
 
-  useEffect(() => {
-    if (data) {
-      const uniqueGachas = new Set();
-      data.forEach((row, rIdx) => {
-        if (rIdx === 0 || !row[2] || row[0] === 9999) return;
-        const gachaName = row[5] ? row[5].toString().trim() : '(空白)';
-        uniqueGachas.add(gachaName);
-      });
-      const customOrder = [
-        '超獣神祭',
-        '激獣神祭',
-        '彩獣神祭',
-        'オリトラ',
-        'モンジェネ',
-        'モンコレDX',
-        '火限定',
-        '水限定',
-        '木限定',
-        '光限定',
-        '闇限定',
-        'αガチャ',
-        'コラボ',
-        '(空白)',
-      ];
-      const gachaList = Array.from(uniqueGachas).sort((a, b) => {
-        const indexA = customOrder.indexOf(a);
-        const indexB = customOrder.indexOf(b);
-        if (indexA !== -1 && indexB !== -1) return indexA - indexB;
-        if (indexA !== -1) return -1;
-        if (indexB !== -1) return 1;
-        return a.localeCompare(b, 'ja');
-      });
-      setGachaOptions(gachaList);
-      setSelectedGachas(gachaList);
+  for (let r = 1; r < wakuData.length; r++) {
+    const row = wakuData[r];
+    if (!row || row[0] === 9999 || (!row[0] && !row[2])) continue;
+
+    const fruitsByAcc = {};
+    for (let c = 3; c <= maxFruitCol; c++) {
+      const accName =
+        wHeaders[c] !== null && wHeaders[c] !== undefined
+          ? String(wHeaders[c]).trim()
+          : '';
+      if (!accName) continue;
+      const val =
+        row[c] !== null && row[c] !== undefined ? String(row[c]).trim() : '';
+      fruitsByAcc[accName] = val;
     }
-  }, [data]);
 
-  // ESCキーで詳細モーダル・ドロップダウンを閉じる
+    const noKey =
+      row[0] !== null && row[0] !== undefined ? String(row[0]).trim() : '';
+    const nameKey = normalizeName(row[2]);
+
+    if (noKey) byNo.set(noKey, fruitsByAcc);
+    if (nameKey && !byName.has(nameKey)) byName.set(nameKey, fruitsByAcc);
+  }
+
+  return { byNo, byName };
+}
+
+// 「キャラ」シートをキャラ配列とアカウント列情報へ変換（全ページ検索と共通利用）
+export function parseCharacterRows(data) {
+  if (!Array.isArray(data) || data.length <= 1) {
+    return { characters: [], accountColumns: [] };
+  }
+
+  const headers = data[0] || [];
+  const bikoIndex = headers.indexOf('備考');
+  const shojiIndex = headers.indexOf('所持数');
+  const checkStartCol = bikoIndex !== -1 ? bikoIndex + 1 : 7;
+  const checkEndCol = shojiIndex !== -1 ? shojiIndex - 1 : headers.length - 2;
+
+  const accountColumns = [];
+  for (let i = checkStartCol; i <= checkEndCol; i++) {
+    accountColumns.push({ index: i, name: String(headers[i] || '').trim() });
+  }
+
+  const characters = [];
+  for (let rIdx = 1; rIdx < data.length; rIdx++) {
+    const row = data[rIdx];
+    if (!row || !row[2] || row[0] === 9999) continue;
+
+    const charName = row[2].toString().trim();
+    const charAttr = row[1];
+    const gachaType = row[5] ? row[5].toString().trim() : '(空白)';
+    const rawNote = row[6] ? row[6].toString().trim() : '';
+
+    const ownedAccounts = [];
+    const accountStates = [];
+    for (let i = checkStartCol; i <= checkEndCol; i++) {
+      const isOwned = row[i] === true || row[i] === 1 || row[i] === 'TRUE';
+      const accName = String(headers[i] || '').trim();
+      accountStates.push({ index: i, name: accName, isOwned });
+      if (isOwned) ownedAccounts.push(accName);
+    }
+
+    characters.push({
+      rIdx,
+      no: row[0],
+      attr: charAttr,
+      name: charName,
+      gachaType,
+      gacha: row[5] ? row[5].toString().trim() : '-',
+      rawNote,
+      note: rawNote || '-',
+      ownedCount: ownedAccounts.length,
+      ownedAccounts,
+      accountStates,
+    });
+  }
+
+  return { characters, accountColumns };
+}
+
+// キャラ詳細モーダル（キャラタブ＆全ページ検索モーダルの両方で使用）
+export function CharacterDetailModal({
+  character,
+  wakuData = null,
+  formationData = null,
+  wakuLookup: externalWakuLookup = null,
+  parsedFormations: externalParsedFormations = null,
+  onClose,
+}) {
   useEffect(() => {
+    if (!character) return;
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        setSelectedChar(null);
-        setIsGachaMenuOpen(false);
-      }
+      if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [character, onClose]);
 
-  // ガチャドロップダウンを外側クリックで閉じる
-  useEffect(() => {
-    if (!isGachaMenuOpen) return;
-    const handleClickOutside = (e) => {
-      if (
-        gachaDropdownRef.current &&
-        !gachaDropdownRef.current.contains(e.target)
-      ) {
-        setIsGachaMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isGachaMenuOpen]);
-
-  // 実シートから「図鑑No. / キャラ名 → アカウント別わくわくの実マップ」を事前構築
-  const wakuLookup = useMemo(() => {
-    const byNo = new Map();
-    const byName = new Map();
-    if (!wakuData || wakuData.length < 2) return { byNo, byName };
-
-    const wHeaders = wakuData[0] || [];
-    const maxFruitCol = Math.min(18, wHeaders.length - 1);
-
-    for (let r = 1; r < wakuData.length; r++) {
-      const row = wakuData[r];
-      if (!row || row[0] === 9999 || (!row[0] && !row[2])) continue;
-
-      const fruitsByAcc = {};
-      for (let c = 3; c <= maxFruitCol; c++) {
-        const accName =
-          wHeaders[c] !== null && wHeaders[c] !== undefined
-            ? String(wHeaders[c]).trim()
-            : '';
-        if (!accName) continue;
-        const val =
-          row[c] !== null && row[c] !== undefined ? String(row[c]).trim() : '';
-        fruitsByAcc[accName] = val;
-      }
-
-      const noKey =
-        row[0] !== null && row[0] !== undefined ? String(row[0]).trim() : '';
-      const nameKey = normalizeName(row[2]);
-
-      if (noKey) byNo.set(noKey, fruitsByAcc);
-      if (nameKey && !byName.has(nameKey)) byName.set(nameKey, fruitsByAcc);
-    }
-
-    return { byNo, byName };
-  }, [wakuData]);
-
-  // 編成シートを事前パース（詳細モーダルでの使用中クエスト逆引き用）
-  const parsedFormations = useMemo(
-    () => parseFormationQuests(formationData),
-    [formationData]
+  const internalWakuLookup = useMemo(
+    () =>
+      externalWakuLookup || !character
+        ? null
+        : buildWakuLookup(wakuData),
+    [externalWakuLookup, character, wakuData]
   );
 
-  // 選択中キャラの厳選情報＆使用中編成を抽出
-  const selectedCharDetail = useMemo(() => {
-    if (!selectedChar) return null;
+  const internalParsedFormations = useMemo(
+    () =>
+      externalParsedFormations || !character
+        ? null
+        : parseFormationQuests(formationData),
+    [externalParsedFormations, character, formationData]
+  );
 
-    const noKey = String(selectedChar.no || '').trim();
-    const nameKey = normalizeName(selectedChar.name);
-    const fruitsMap =
-      (noKey && wakuLookup.byNo.get(noKey)) ||
-      (nameKey && wakuLookup.byName.get(nameKey)) ||
-      null;
+  const activeWakuLookup = externalWakuLookup || internalWakuLookup;
+  const activeParsedFormations =
+    externalParsedFormations || internalParsedFormations || [];
 
-    const ownedFruitEntries = selectedChar.ownedAccounts.map((accName) => {
+  const detail = useMemo(() => {
+    if (!character) return null;
+
+    const noKey = String(character.no || '').trim();
+    const nameKey = normalizeName(character.name);
+    const fruitsMap = activeWakuLookup
+      ? (noKey && activeWakuLookup.byNo.get(noKey)) ||
+        (nameKey && activeWakuLookup.byName.get(nameKey)) ||
+        null
+      : null;
+
+    const ownedFruitEntries = (character.ownedAccounts || []).map((accName) => {
       const text = fruitsMap ? fruitsMap[accName] || '' : '';
       return {
         accName,
@@ -164,9 +191,9 @@ export default function CharacterTab({ data, wakuData, formationData }) {
     });
 
     const usedQuests = [];
-    parsedFormations.forEach((q) => {
+    activeParsedFormations.forEach((q) => {
       const matchedSlots = q.slots.filter((s) =>
-        isSameCharForFormation(s.charName, selectedChar.name)
+        isSameCharForFormation(s.charName, character.name)
       );
       if (matchedSlots.length > 0) {
         usedQuests.push({
@@ -180,19 +207,258 @@ export default function CharacterTab({ data, wakuData, formationData }) {
       }
     });
 
-    const searchQuery = `モンスト ${selectedChar.name} 評価 gamewith`;
+    const searchQuery = `モンスト ${character.name} 評価 gamewith`;
     const performanceSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(
       searchQuery
     )}`;
 
     return {
-      ...selectedChar,
+      ...character,
       hasWakuRow: Boolean(fruitsMap),
       ownedFruitEntries,
       usedQuests,
       performanceSearchUrl,
     };
-  }, [selectedChar, wakuLookup, parsedFormations]);
+  }, [character, activeWakuLookup, activeParsedFormations]);
+
+  if (!detail) return null;
+
+  return (
+    <div className="char-modal-overlay" onClick={onClose}>
+      <div className="char-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="char-modal-header">
+          <div className="char-modal-title-group">
+            <span className="char-no">No.{detail.no}</span>
+            <span className={`attr attr-${detail.attr}`}>{detail.attr}</span>
+            <h3 className="char-modal-title">{detail.name}</h3>
+          </div>
+          <button
+            type="button"
+            className="sch-modal-close-x"
+            onClick={onClose}
+            aria-label="閉じる"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div className="char-modal-meta-bar">
+          <div className="char-modal-meta-tags">
+            <span className="char-meta-pill">ガチャ: {detail.gacha}</span>
+            {detail.note !== '-' && (
+              <span className="char-meta-pill">備考: {detail.note}</span>
+            )}
+            <span className="char-meta-pill is-owned">
+              所持 {detail.ownedCount} 体
+            </span>
+          </div>
+
+          <a
+            href={detail.performanceSearchUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="char-perf-search-btn"
+          >
+            🔎 性能を検索（GameWith / モンスト攻略） ↗
+          </a>
+        </div>
+
+        <div className="char-modal-body">
+          {/* 1. わくわくの実 厳選状況 */}
+          <div className="char-modal-section">
+            <h4 className="char-modal-section-title">
+              🍎 わくわくの実 厳選状況（所持アカウント別）
+            </h4>
+
+            {detail.ownedCount === 0 ? (
+              <div className="char-modal-empty">
+                現在どのアカウントでも未所持です。
+              </div>
+            ) : (
+              <div className="char-fruits-list">
+                {detail.ownedFruitEntries.map((entry) => (
+                  <div key={entry.accName} className="char-fruit-row">
+                    <span className="char-fruit-acc-badge">
+                      {entry.accName}
+                    </span>
+                    <div
+                      className={`char-fruit-text ${
+                        !entry.text
+                          ? 'is-empty'
+                          : entry.isGensen
+                          ? 'is-sokuhitsu'
+                          : ''
+                      }`}
+                    >
+                      {entry.text || '（未厳選）'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 2. 使用中の編成（編成シート逆引き） */}
+          <div className="char-modal-section">
+            <h4 className="char-modal-section-title">
+              ⚔️ 使用中の編成（{detail.usedQuests.length} 件）
+            </h4>
+
+            {detail.usedQuests.length === 0 ? (
+              <div className="char-modal-empty">
+                編成シートに登録されているクエストはありません。
+              </div>
+            ) : (
+              <div className="char-used-quests-list">
+                {detail.usedQuests.map((q) => (
+                  <div
+                    key={q.id}
+                    className={`char-used-quest-card quest-attr-${q.attr} ${
+                      !q.isVisible ? 'is-hidden-quest' : ''
+                    }`}
+                  >
+                    <div className="char-used-quest-top">
+                      <span className="quest-category-badge">{q.category}</span>
+                      <span className="char-used-quest-name">
+                        {q.questName}
+                        {!q.isVisible && (
+                          <span className="char-hidden-tag"> (非表示)</span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="char-used-slots">
+                      {q.matchedSlots.map((slot, sIdx) => (
+                        <div key={sIdx} className="char-used-slot-line">
+                          <span className="slot-number">{slot.slotLabel}</span>
+                          <span
+                            className={`slot-account ${
+                              slot.account ? 'active' : 'empty'
+                            }`}
+                          >
+                            {slot.account || '-'}
+                          </span>
+                          <div className="char-used-slot-tags">
+                            {slot.fruits && (
+                              <span className="slot-tag fruits-tag">
+                                <span className="tag-label">実</span>
+                                {slot.fruits}
+                              </span>
+                            )}
+                            {slot.crest && (
+                              <span className="slot-tag crest-tag">
+                                <span className="tag-label">紋章</span>
+                                {slot.crest}
+                              </span>
+                            )}
+                            {!slot.fruits && !slot.crest && (
+                              <span className="char-used-slot-none">
+                                指定なし
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="sch-modal-footer">
+          <button
+            type="button"
+            className="sch-modal-close-btn"
+            onClick={onClose}
+          >
+            閉じる
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function CharacterTab({
+  data,
+  wakuData,
+  formationData,
+  initialSearch = null,
+}) {
+  const { characters: allCharacters, accountColumns } = useMemo(
+    () => parseCharacterRows(data),
+    [data]
+  );
+
+  const gachaOptions = useMemo(() => {
+    const uniqueGachas = new Set();
+    allCharacters.forEach((c) => uniqueGachas.add(c.gachaType));
+    return Array.from(uniqueGachas).sort((a, b) => {
+      const indexA = CUSTOM_GACHA_ORDER.indexOf(a);
+      const indexB = CUSTOM_GACHA_ORDER.indexOf(b);
+      if (indexA !== -1 && indexB !== -1) return indexA - indexB;
+      if (indexA !== -1) return -1;
+      if (indexB !== -1) return 1;
+      return a.localeCompare(b, 'ja');
+    });
+  }, [allCharacters]);
+
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterAttr, setFilterAttr] = useState('すべて');
+  const [filterAccounts, setFilterAccounts] = useState([]);
+  const [selectedGachas, setSelectedGachas] = useState(() => gachaOptions);
+  const [isGachaMenuOpen, setIsGachaMenuOpen] = useState(false);
+  const [isTwoCol, setIsTwoCol] = useState(true);
+  const [selectedChar, setSelectedChar] = useState(null);
+
+  const gachaDropdownRef = useRef(null);
+  const lastAppliedNonceRef = useRef(null);
+
+  useEffect(() => {
+    setSelectedGachas(gachaOptions);
+  }, [gachaOptions]);
+
+  // 全ページ検索からの検索語引き継ぎ
+  useEffect(() => {
+    if (!initialSearch || !initialSearch.query) return;
+    if (lastAppliedNonceRef.current === initialSearch.nonce) return;
+    lastAppliedNonceRef.current = initialSearch.nonce;
+    setSearchTerm(initialSearch.query);
+    setFilterAttr('すべて');
+    setFilterAccounts([]);
+    setSelectedGachas(gachaOptions);
+    setIsGachaMenuOpen(false);
+  }, [initialSearch, gachaOptions]);
+
+  // ESCキー・外側クリックでガチャドロップダウンを閉じる
+  useEffect(() => {
+    if (!isGachaMenuOpen) return;
+    const handleClickOutside = (e) => {
+      if (
+        gachaDropdownRef.current &&
+        !gachaDropdownRef.current.contains(e.target)
+      ) {
+        setIsGachaMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setIsGachaMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isGachaMenuOpen]);
+
+  // 実シート＆編成シートを事前構築（モーダル表示を高速化）
+  const wakuLookup = useMemo(() => buildWakuLookup(wakuData), [wakuData]);
+  const parsedFormations = useMemo(
+    () => parseFormationQuests(formationData),
+    [formationData]
+  );
 
   // カード全体クリック（テキスト選択ドラッグ時は誤爆させない）
   const handleCardClick = (char) => {
@@ -205,68 +471,30 @@ export default function CharacterTab({ data, wakuData, formationData }) {
 
   if (!data) return <div>キャラシートが見つかりません。</div>;
 
-  const headers = data[0];
-  const bikoIndex = headers.indexOf('備考');
-  const shojiIndex = headers.indexOf('所持数');
-  const checkStartCol = bikoIndex !== -1 ? bikoIndex + 1 : 7;
-  const checkEndCol = shojiIndex !== -1 ? shojiIndex - 1 : headers.length - 2;
-
-  const accountColumns = [];
-  for (let i = checkStartCol; i <= checkEndCol; i++) {
-    accountColumns.push({ index: i, name: String(headers[i] || '').trim() });
-  }
-
   const hasSearch = hasEffectiveSearchQuery(searchTerm);
+  const totalCharCount = allCharacters.length;
 
-  const visibleCharacters = [];
-  let totalCharCount = 0;
-
-  for (let rIdx = 1; rIdx < data.length; rIdx++) {
-    const row = data[rIdx];
-    if (!row || !row[2] || row[0] === 9999) continue;
-    totalCharCount++;
-
-    const charName = row[2].toString().trim();
-    const charAttr = row[1];
-    const gachaType = row[5] ? row[5].toString().trim() : '(空白)';
-    const note = row[6] ? row[6].toString().trim() : '';
-
+  const visibleCharacters = allCharacters.filter((char) => {
     if (
       hasSearch &&
-      !matchesMultiSearch(`${row[0] || ''} ${charName} ${note}`, searchTerm)
+      !matchesMultiSearch(
+        `${char.no || ''} ${char.name} ${char.rawNote} ${char.gachaType}`,
+        searchTerm
+      )
     ) {
-      continue;
+      return false;
     }
-    if (filterAttr !== 'すべて' && charAttr !== filterAttr) continue;
-    if (!selectedGachas.includes(gachaType)) continue;
+    if (filterAttr !== 'すべて' && char.attr !== filterAttr) return false;
+    if (!selectedGachas.includes(char.gachaType)) return false;
     if (filterAccounts.length > 0) {
-      const hasAll = filterAccounts.every(
-        (cIdx) => row[cIdx] === true || row[cIdx] === 1 || row[cIdx] === 'TRUE'
-      );
-      if (!hasAll) continue;
+      const hasAll = filterAccounts.every((cIdx) => {
+        const st = char.accountStates.find((a) => a.index === cIdx);
+        return Boolean(st && st.isOwned);
+      });
+      if (!hasAll) return false;
     }
-
-    const ownedAccounts = [];
-    const accountStates = [];
-    for (let i = checkStartCol; i <= checkEndCol; i++) {
-      const isOwned = row[i] === true || row[i] === 1 || row[i] === 'TRUE';
-      const accName = String(headers[i] || '').trim();
-      accountStates.push({ index: i, name: accName, isOwned });
-      if (isOwned) ownedAccounts.push(accName);
-    }
-
-    visibleCharacters.push({
-      rIdx,
-      no: row[0],
-      attr: charAttr,
-      name: charName,
-      gacha: row[5] ? row[5].toString().trim() : '-',
-      note: note || '-',
-      ownedCount: ownedAccounts.length,
-      ownedAccounts,
-      accountStates,
-    });
-  }
+    return true;
+  });
 
   const activeFilterCount =
     (hasSearch ? 1 : 0) +
@@ -291,6 +519,7 @@ export default function CharacterTab({ data, wakuData, formationData }) {
         activeCount={activeFilterCount}
         summary={`${visibleCharacters.length} / ${totalCharCount} 体`}
         onReset={handleResetFilters}
+        openSignal={initialSearch?.nonce || null}
       >
         <div className="orb-search-bar-row" style={{ marginBottom: '12px' }}>
           <input
@@ -467,175 +696,13 @@ export default function CharacterTab({ data, wakuData, formationData }) {
         ))}
       </div>
 
-      {/* キャラ詳細モーダル（厳選内容＋使用中の編成＋性能検索ボタン） */}
-      {selectedCharDetail && (
-        <div
-          className="char-modal-overlay"
-          onClick={() => setSelectedChar(null)}
-        >
-          <div className="char-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="char-modal-header">
-              <div className="char-modal-title-group">
-                <span className="char-no">No.{selectedCharDetail.no}</span>
-                <span className={`attr attr-${selectedCharDetail.attr}`}>
-                  {selectedCharDetail.attr}
-                </span>
-                <h3 className="char-modal-title">{selectedCharDetail.name}</h3>
-              </div>
-              <button
-                type="button"
-                className="sch-modal-close-x"
-                onClick={() => setSelectedChar(null)}
-                aria-label="閉じる"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="char-modal-meta-bar">
-              <div className="char-modal-meta-tags">
-                <span className="char-meta-pill">
-                  ガチャ: {selectedCharDetail.gacha}
-                </span>
-                {selectedCharDetail.note !== '-' && (
-                  <span className="char-meta-pill">
-                    備考: {selectedCharDetail.note}
-                  </span>
-                )}
-                <span className="char-meta-pill is-owned">
-                  所持 {selectedCharDetail.ownedCount} 体
-                </span>
-              </div>
-
-              <a
-                href={selectedCharDetail.performanceSearchUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="char-perf-search-btn"
-              >
-                🔎 性能を検索（GameWith / モンスト攻略） ↗
-              </a>
-            </div>
-
-            <div className="char-modal-body">
-              {/* 1. わくわくの実 厳選状況 */}
-              <div className="char-modal-section">
-                <h4 className="char-modal-section-title">
-                  🍎 わくわくの実 厳選状況（所持アカウント別）
-                </h4>
-
-                {selectedCharDetail.ownedCount === 0 ? (
-                  <div className="char-modal-empty">
-                    現在どのアカウントでも未所持です。
-                  </div>
-                ) : (
-                  <div className="char-fruits-list">
-                    {selectedCharDetail.ownedFruitEntries.map((entry) => (
-                      <div key={entry.accName} className="char-fruit-row">
-                        <span className="char-fruit-acc-badge">
-                          {entry.accName}
-                        </span>
-                        <div
-                          className={`char-fruit-text ${
-                            !entry.text
-                              ? 'is-empty'
-                              : entry.isGensen
-                              ? 'is-sokuhitsu'
-                              : ''
-                          }`}
-                        >
-                          {entry.text || '（未厳選）'}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* 2. 使用中の編成（編成シート逆引き） */}
-              <div className="char-modal-section">
-                <h4 className="char-modal-section-title">
-                  ⚔️ 使用中の編成（{selectedCharDetail.usedQuests.length} 件）
-                </h4>
-
-                {selectedCharDetail.usedQuests.length === 0 ? (
-                  <div className="char-modal-empty">
-                    編成シートに登録されているクエストはありません。
-                  </div>
-                ) : (
-                  <div className="char-used-quests-list">
-                    {selectedCharDetail.usedQuests.map((q) => (
-                      <div
-                        key={q.id}
-                        className={`char-used-quest-card quest-attr-${q.attr} ${
-                          !q.isVisible ? 'is-hidden-quest' : ''
-                        }`}
-                      >
-                        <div className="char-used-quest-top">
-                          <span className="quest-category-badge">
-                            {q.category}
-                          </span>
-                          <span className="char-used-quest-name">
-                            {q.questName}
-                            {!q.isVisible && (
-                              <span className="char-hidden-tag"> (非表示)</span>
-                            )}
-                          </span>
-                        </div>
-                        <div className="char-used-slots">
-                          {q.matchedSlots.map((slot, sIdx) => (
-                            <div key={sIdx} className="char-used-slot-line">
-                              <span className="slot-number">
-                                {slot.slotLabel}
-                              </span>
-                              <span
-                                className={`slot-account ${
-                                  slot.account ? 'active' : 'empty'
-                                }`}
-                              >
-                                {slot.account || '-'}
-                              </span>
-                              <div className="char-used-slot-tags">
-                                {slot.fruits && (
-                                  <span className="slot-tag fruits-tag">
-                                    <span className="tag-label">実</span>
-                                    {slot.fruits}
-                                  </span>
-                                )}
-                                {slot.crest && (
-                                  <span className="slot-tag crest-tag">
-                                    <span className="tag-label">紋章</span>
-                                    {slot.crest}
-                                  </span>
-                                )}
-                                {!slot.fruits && !slot.crest && (
-                                  <span className="char-used-slot-none">
-                                    指定なし
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="sch-modal-footer">
-              <button
-                type="button"
-                className="sch-modal-close-btn"
-                onClick={() => setSelectedChar(null)}
-              >
-                閉じる
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* キャラ詳細モーダル */}
+      <CharacterDetailModal
+        character={selectedChar}
+        wakuLookup={wakuLookup}
+        parsedFormations={parsedFormations}
+        onClose={() => setSelectedChar(null)}
+      />
     </div>
   );
 }

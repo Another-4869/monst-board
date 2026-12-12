@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import './style.css';
 
-import CharacterTab from './components/CharacterTab';
+import CharacterTab, { CharacterDetailModal } from './components/CharacterTab';
 import WakuwakuTab from './components/WakuwakuTab';
 import FormationTab, {
   parseFormationQuests,
@@ -33,8 +33,10 @@ import AdventTab, {
 } from './components/AdventTab';
 import AdventCollectionTab, {
   parseAdventCollectionRows,
+  CollectionDetailModal,
 } from './components/AdventCollectionTab';
 import ChangelogTab, { CHANGELOG_DATA } from './components/ChangelogTab';
+import GlobalSearchModal from './components/GlobalSearchModal';
 
 // ChangelogTab.js の一番上にある最新バージョンと日付を自動取得
 const LATEST_RELEASE = CHANGELOG_DATA[0] || {
@@ -173,11 +175,17 @@ export default function App() {
   const [historyState, setHistoryState] = useState({ idx: 0, prevTab: null });
   // 左側のスライドメニュー（ハンバーガーメニュー）の開閉状態
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  // ホーム画面から開くイベント詳細モーダル用
+
+  // 全ページ横断検索モーダル＆各タブへの検索語引き継ぎ用
+  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
+  const [tabSearchPayload, setTabSearchPayload] = useState(null);
+
+  // 共通詳細モーダル群（ホーム画面・編成タブ・全ページ検索で共用）
   const [selectedHomeEvent, setSelectedHomeEvent] = useState(null);
   const [isSavingHomeManualDone, setIsSavingHomeManualDone] = useState(false);
-  // ホーム画面・編成タブ共通のクエスト詳細＆編成確認モーダル用
   const [selectedHomeAdventQuest, setSelectedHomeAdventQuest] = useState(null);
+  const [selectedGlobalChar, setSelectedGlobalChar] = useState(null);
+  const [selectedGlobalCollection, setSelectedGlobalCollection] = useState(null);
 
   const API_URL =
     'https://script.google.com/macros/s/AKfycbwib0t7ry7W0YFitVtnwLp0FFI1hhMBMFNfpaWz_LqGRau5nB3PdnP2GGxIytCmRnvziA/exec';
@@ -322,9 +330,13 @@ export default function App() {
 
       setActiveTab(nextTab);
       setHistoryState({ idx: nextIdx, prevTab: nextPrev });
+      setTabSearchPayload(null);
       setIsMenuOpen(false);
+      setIsGlobalSearchOpen(false);
       setSelectedHomeEvent(null);
       setSelectedHomeAdventQuest(null);
+      setSelectedGlobalChar(null);
+      setSelectedGlobalCollection(null);
       window.scrollTo({ top: 0, behavior: 'auto' });
     };
 
@@ -341,7 +353,20 @@ export default function App() {
         : `${nav.icon} ${nav.label} | モンスト管理ボード`;
   }, [activeTab]);
 
-  // ESCキーでホームのイベント詳細モーダルを閉じる
+  // Ctrl+K（Macは⌘+K）で全ページ検索モーダルを開閉
+  useEffect(() => {
+    const handleGlobalShortcut = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsMenuOpen(false);
+        setIsGlobalSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => window.removeEventListener('keydown', handleGlobalShortcut);
+  }, []);
+
+  // ESCキーで共通イベント詳細モーダルを閉じる
   useEffect(() => {
     if (!selectedHomeEvent) return;
     const onKeyDown = (e) => {
@@ -352,10 +377,19 @@ export default function App() {
   }, [selectedHomeEvent]);
 
   // ページ切り替え時に履歴を積み、メニューとモーダルを閉じて一番上へスクロール
-  const handleSelectTab = (tabId) => {
+  const handleSelectTab = (tabId, options = {}) => {
+    const { keepSearch = false } = options;
+
     setIsMenuOpen(false);
+    setIsGlobalSearchOpen(false);
     setSelectedHomeEvent(null);
     setSelectedHomeAdventQuest(null);
+    setSelectedGlobalChar(null);
+    setSelectedGlobalCollection(null);
+
+    if (!keepSearch) {
+      setTabSearchPayload(null);
+    }
 
     if (tabId === activeTab) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -373,6 +407,16 @@ export default function App() {
     setActiveTab(tabId);
     setHistoryState({ idx: nextIdx, prevTab: activeTab });
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // 全ページ検索から各タブへ検索語を引き継いでジャンプ
+  const handleJumpFromGlobalSearch = (tabId, queryText) => {
+    setTabSearchPayload({
+      tabId,
+      query: queryText || '',
+      nonce: Date.now(),
+    });
+    handleSelectTab(tabId, { keepSearch: true });
   };
 
   // ヘッダーの「← 戻る」ボタン
@@ -395,7 +439,7 @@ export default function App() {
     return str;
   };
 
-  // ホーム画面から開いているイベント詳細モーダルに最新の手動完了状態を反映
+  // ホーム画面・全ページ検索から開いているイベント詳細モーダルに最新の手動完了状態を反映
   const activeHomeEvent = useMemo(() => {
     if (!selectedHomeEvent) return null;
     const manualDoneSet = new Set(
@@ -510,7 +554,7 @@ export default function App() {
     };
   }, [sheetData, parsedFormations, adventCollectionIndex]);
 
-  // 編成タブのカードタップ時に詳細モーダルを開く（絶級なら運極・降臨日も自動連携）
+  // 編成タブ・全ページ検索のカードタップ時に詳細モーダルを開く（絶級なら運極・降臨日も自動連携）
   const handleOpenFormationQuest = (quest, relatedFormations) => {
     const excludedCats = [
       '星墓',
@@ -1317,50 +1361,70 @@ export default function App() {
             )}
           </div>
         </div>
-
-        {/* ホーム画面用 イベント詳細モーダル */}
-        <EventDetailModal
-          event={activeHomeEvent}
-          onClose={() => setSelectedHomeEvent(null)}
-          onToggleManualDone={handleToggleHomeEventDone}
-          isSaving={isSavingHomeManualDone}
-        />
       </div>
     );
   };
+
+  const getTabInitialSearch = (tabId) =>
+    tabSearchPayload && tabSearchPayload.tabId === tabId
+      ? tabSearchPayload
+      : null;
 
   const renderTabContent = () => {
     switch (activeTab) {
       case 'ホーム':
         return renderHomeDashboard();
       case 'ToDo':
-        return <TodoTab data={sheetData['ToDo']} />;
+        return (
+          <TodoTab
+            data={sheetData['ToDo']}
+            initialSearch={getTabInitialSearch('ToDo')}
+          />
+        );
       case 'キャラ':
         return (
           <CharacterTab
             data={sheetData['キャラ']}
             wakuData={sheetData['実']}
             formationData={sheetData['編成']}
+            initialSearch={getTabInitialSearch('キャラ')}
           />
         );
       case '実':
-        return <WakuwakuTab wakuData={sheetData['実']} />;
+        return (
+          <WakuwakuTab
+            wakuData={sheetData['実']}
+            initialSearch={getTabInitialSearch('実')}
+          />
+        );
       case '編成':
         return (
           <FormationTab
             data={sheetData['編成']}
             onSelectQuest={handleOpenFormationQuest}
+            initialSearch={getTabInitialSearch('編成')}
           />
         );
       case 'オーブ':
-        return <OrbTab data={sheetData['オーブ推移'] || sheetData['オーブ']} />;
+        return (
+          <OrbTab
+            data={sheetData['オーブ推移'] || sheetData['オーブ']}
+            initialSearch={getTabInitialSearch('オーブ')}
+          />
+        );
       case '日別記録':
-        return <DailyLogTab data={sheetData['日別記録']} />;
+        return (
+          <DailyLogTab
+            data={sheetData['日別記録']}
+            initialSearch={getTabInitialSearch('日別記録')}
+          />
+        );
       case 'イベント予定':
         return (
           <ScheduleTab
             allData={sheetData}
             onToggleManualDone={handleToggleManualDone}
+            initialSearch={getTabInitialSearch('イベント予定')}
           />
         );
       case '降臨':
@@ -1371,6 +1435,7 @@ export default function App() {
             updatedAt={sheetData['_adventUpdatedAt']}
             formationData={sheetData['編成']}
             onJumpToFormation={() => handleSelectTab('編成')}
+            initialSearch={getTabInitialSearch('降臨')}
           />
         );
       case '降臨運極状況':
@@ -1379,6 +1444,7 @@ export default function App() {
             data={sheetData['降臨集め']}
             formationData={sheetData['編成']}
             onJumpToFormation={() => handleSelectTab('編成')}
+            initialSearch={getTabInitialSearch('降臨運極状況')}
           />
         );
       case '変更履歴':
@@ -1391,6 +1457,12 @@ export default function App() {
   const currentNav = getTabNavInfo(activeTab);
   const canGoBack = historyState.idx > 0;
   const prevTabLabel = getTabDisplayLabel(historyState.prevTab);
+  const hasGlobalSubModalOpen = Boolean(
+    selectedGlobalChar ||
+      selectedGlobalCollection ||
+      selectedHomeAdventQuest ||
+      selectedHomeEvent
+  );
 
   return (
     <div className="app-container">
@@ -1431,18 +1503,32 @@ export default function App() {
             </span>
           </div>
 
-          <div className="sync-status">
-            {isSyncing ? (
-              <span className="syncing-text">🔄 同期中...</span>
-            ) : (
-              <button
-                className="sync-btn"
-                onClick={() => fetchLatestData(true)}
-                title="シートから最新データを強制再読み込み"
-              >
-                最新: {lastSyncTime} ↻
-              </button>
-            )}
+          <div className="header-right-actions">
+            <button
+              type="button"
+              className="header-search-btn"
+              onClick={() => setIsGlobalSearchOpen(true)}
+              title="全ページ横断検索（Ctrl + K）"
+              aria-label="全ページ横断検索"
+            >
+              <span>🔍</span>
+              <span className="header-search-label">検索</span>
+              <kbd className="header-search-kbd">Ctrl+K</kbd>
+            </button>
+
+            <div className="sync-status">
+              {isSyncing ? (
+                <span className="syncing-text">🔄 同期中...</span>
+              ) : (
+                <button
+                  className="sync-btn"
+                  onClick={() => fetchLatestData(true)}
+                  title="シートから最新データを強制再読み込み"
+                >
+                  最新: {lastSyncTime} ↻
+                </button>
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -1520,10 +1606,53 @@ export default function App() {
 
       <main className="tab-content">{renderTabContent()}</main>
 
-      {/* ホーム画面・編成タブ共通：クエスト詳細＆編成確認モーダル */}
+      {/* 全ページ横断検索モーダル */}
+      <GlobalSearchModal
+        isOpen={isGlobalSearchOpen}
+        onClose={() => setIsGlobalSearchOpen(false)}
+        hasSubModalOpen={hasGlobalSubModalOpen}
+        sheetData={sheetData}
+        parsedFormations={parsedFormations}
+        adventCollectionIndex={adventCollectionIndex}
+        onJumpToTab={handleJumpFromGlobalSearch}
+        onOpenCharacter={(char) => setSelectedGlobalChar(char)}
+        onOpenFormationQuest={handleOpenFormationQuest}
+        onOpenAdventQuest={(questInfo) => setSelectedHomeAdventQuest(questInfo)}
+        onOpenCollectionItem={(item, formations) =>
+          setSelectedGlobalCollection({ item, formations })
+        }
+        onOpenEvent={(ev) => setSelectedHomeEvent(ev)}
+      />
+
+      {/* 共通：イベント詳細モーダル（ホーム画面＆全ページ検索） */}
+      <EventDetailModal
+        event={activeHomeEvent}
+        onClose={() => setSelectedHomeEvent(null)}
+        onToggleManualDone={handleToggleHomeEventDone}
+        isSaving={isSavingHomeManualDone}
+      />
+
+      {/* 共通：クエスト詳細＆編成確認モーダル（ホーム画面＆編成タブ＆全ページ検索） */}
       <QuestFormationModal
         questInfo={selectedHomeAdventQuest}
         onClose={() => setSelectedHomeAdventQuest(null)}
+      />
+
+      {/* 共通：キャラ詳細モーダル（全ページ検索用） */}
+      <CharacterDetailModal
+        character={selectedGlobalChar}
+        wakuData={sheetData['実']}
+        parsedFormations={parsedFormations}
+        onClose={() => setSelectedGlobalChar(null)}
+      />
+
+      {/* 共通：降臨キャラ詳細モーダル（全ページ検索用） */}
+      <CollectionDetailModal
+        item={selectedGlobalCollection ? selectedGlobalCollection.item : null}
+        formations={
+          selectedGlobalCollection ? selectedGlobalCollection.formations : []
+        }
+        onClose={() => setSelectedGlobalCollection(null)}
       />
     </div>
   );

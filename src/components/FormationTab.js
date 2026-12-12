@@ -1,6 +1,6 @@
 // 編成タブ（クエスト別パーティ一覧）
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   matchesMultiSearch,
   hasEffectiveSearchQuery,
@@ -41,7 +41,7 @@ export const detectFallbackAttr = (questName, slots) => {
   return 'default';
 };
 
-// 編成シートをクエスト配列へ変換する共通パーサー（CharacterTabの詳細モーダルからも利用）
+// 編成シートをクエスト配列へ変換する共通パーサー（CharacterTab・全ページ検索からも利用）
 export function parseFormationQuests(data) {
   if (!data || data.length <= 1) return [];
 
@@ -139,11 +139,27 @@ export function parseFormationQuests(data) {
   return quests;
 }
 
-export default function FormationTab({ data, onSelectQuest }) {
+export default function FormationTab({
+  data,
+  onSelectQuest,
+  initialSearch = null,
+}) {
   const [selectedCategory, setSelectedCategory] = useState('すべて');
   const [searchTerm, setSearchTerm] = useState('');
   const [hideEmptyQuests, setHideEmptyQuests] = useState(true);
   const [showHiddenQuests, setShowHiddenQuests] = useState(false);
+
+  const lastAppliedNonceRef = useRef(null);
+
+  // 全ページ検索からの検索語引き継ぎ
+  useEffect(() => {
+    if (!initialSearch || !initialSearch.query) return;
+    if (lastAppliedNonceRef.current === initialSearch.nonce) return;
+    lastAppliedNonceRef.current = initialSearch.nonce;
+    setSearchTerm(initialSearch.query);
+    setSelectedCategory('すべて');
+    setShowHiddenQuests(true);
+  }, [initialSearch]);
 
   const quests = useMemo(() => parseFormationQuests(data), [data]);
 
@@ -224,6 +240,7 @@ export default function FormationTab({ data, onSelectQuest }) {
         activeCount={activeFilterCount}
         summary={`${filteredQuests.length} 件`}
         onReset={handleResetFilters}
+        openSignal={initialSearch?.nonce || null}
       >
         <input
           type="text"

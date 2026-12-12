@@ -47,7 +47,7 @@ const matchesTargetFilter = (rawTarget, selectedList) => {
   return selectedList.some((sel) => tokens.includes(sel));
 };
 
-export default function TodoTab({ data }) {
+export default function TodoTab({ data, initialSearch = null }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('残タスク');
   const [selectedTargets, setSelectedTargets] = useState([]);
@@ -59,6 +59,7 @@ export default function TodoTab({ data }) {
   const [isTwoCol, setIsTwoCol] = useState(true);
 
   const catDropdownRef = useRef(null);
+  const lastAppliedNonceRef = useRef(null);
 
   // カテゴリドロップダウンを外側クリック／ESCで閉じる
   useEffect(() => {
@@ -151,6 +152,18 @@ export default function TodoTab({ data }) {
     setCategoryOptions(extractedCategories);
     setSelectedCategories(extractedCategories);
   }, [extractedCategories]);
+
+  // 全ページ検索からの検索語引き継ぎ
+  useEffect(() => {
+    if (!initialSearch || !initialSearch.query) return;
+    if (lastAppliedNonceRef.current === initialSearch.nonce) return;
+    lastAppliedNonceRef.current = initialSearch.nonce;
+    setSearchTerm(initialSearch.query);
+    setStatusFilter('すべて');
+    setSelectedTargets([]);
+    setSelectedCategories(extractedCategories);
+    setIsCategoryMenuOpen(false);
+  }, [initialSearch, extractedCategories]);
 
   // 選択中の「対象」に合わせて上部の集計ボードの件数も連動させる
   const counts = useMemo(() => {
@@ -344,6 +357,7 @@ export default function TodoTab({ data }) {
         activeCount={activeFilterCount}
         summary={`${filteredAndSortedTasks.length} 件`}
         onReset={handleResetFilters}
+        openSignal={initialSearch?.nonce || null}
       >
         <div className="orb-search-bar-row" style={{ flexWrap: 'wrap' }}>
           <input
