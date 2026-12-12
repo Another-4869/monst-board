@@ -1,4 +1,4 @@
-// アプリ本体・ホーム画面・タブ切替＆データ同期
+// アプリ本体・ホーム画面・タブ切替＆データ同期・合言葉ロック
 
 import React, { useState, useEffect, useMemo } from 'react';
 import './style.css';
@@ -37,6 +37,8 @@ import AdventCollectionTab, {
 } from './components/AdventCollectionTab';
 import ChangelogTab, { CHANGELOG_DATA } from './components/ChangelogTab';
 import GlobalSearchModal from './components/GlobalSearchModal';
+
+const AUTH_TOKEN_STORAGE_KEY = 'monstBoardAuthToken';
 
 // ChangelogTab.js の一番上にある最新バージョンと日付を自動取得
 const LATEST_RELEASE = CHANGELOG_DATA[0] || {
@@ -164,6 +166,19 @@ const formatEventEndLabel = (dateObj, hasTime) => {
 };
 
 export default function App() {
+  // 合言葉（トークン）認証状態
+  const [authToken, setAuthToken] = useState(() => {
+    try {
+      return localStorage.getItem(AUTH_TOKEN_STORAGE_KEY) || '';
+    } catch (e) {
+      return '';
+    }
+  });
+  const [tokenInput, setTokenInput] = useState('');
+  const [showTokenText, setShowTokenText] = useState(false);
+  const [authError, setAuthError] = useState('');
+  const [isCheckingAuth, setIsCheckingAuth] = useState(false);
+
   const [sheetData, setSheetData] = useState(null);
   const [isFirstLoading, setIsFirstLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -190,35 +205,109 @@ export default function App() {
   const API_URL =
     'https://script.google.com/macros/s/AKfycbwib0t7ry7W0YFitVtnwLp0FFI1hhMBMFNfpaWz_LqGRau5nB3PdnP2GGxIytCmRnvziA/exec';
 
-  const fetchLatestData = (forceRefresh = false) => {
+  // 認証情報と端末キャッシュを消してロック画面へ戻す
+  const clearAuthAndLock = (errorMessage = '') => {
+    try {
+      localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      localStorage.removeItem('monstData');
+      localStorage.removeItem('monstLastSync');
+    } catch (e) {}
+    setAuthToken('');
+    setSheetData(null);
+    setLastSyncTime('');
+    setIsMenuOpen(false);
+    setIsGlobalSearchOpen(false);
+    setSelectedHomeEvent(null);
+    setSelectedHomeAdventQuest(null);
+    setSelectedGlobalChar(null);
+    setSelectedGlobalCollection(null);
+    setIsFirstLoading(false);
+    setIsSyncing(false);
+    setAuthError(errorMessage);
+  };
+
+  const fetchLatestData = async (forceRefresh = false, tokenOverride = null) => {
+    const activeToken = tokenOverride !== null ? tokenOverride : authToken;
+    if (!activeToken) {
+      setIsFirstLoading(false);
+      setIsSyncing(false);
+      return false;
+    }
+
     setIsSyncing(true);
-    const url = forceRefresh ? `${API_URL}?refresh=1` : API_URL;
+    const qs = new URLSearchParams({ token: activeToken });
+    if (forceRefresh) qs.set('refresh', '1');
 
-    fetch(url)
-      .then((res) => res.json())
-      .then((result) => {
-        setSheetData(result.data);
+    try {
+      const res = await fetch(`${API_URL}?${qs.toString()}`);
+      const result = await res.json();
 
-        const now = new Date();
-        const timeString = `${
-          now.getMonth() + 1
-        }/${now.getDate()} ${now.getHours()}:${now
-          .getMinutes()
-          .toString()
-          .padStart(2, '0')}`;
-        setLastSyncTime(timeString);
+      if (!result || result.status !== 'success' || !result.data) {
+        const errCode = result && result.code ? result.code : '';
+        const errMsg =
+          (result && result.message) || 'データの取得に失敗しました。';
 
+        if (errCode === 'UNAUTHORIZED' || errCode === 'TOKEN_NOT_CONFIGURED') {
+          clearAuthAndLock(
+            errCode === 'UNAUTHORIZED'
+              ? '合言葉が正しくないか、変更されました。もう一度入力してください。'
+              : errMsg
+          );
+          return false;
+        }
+
+        setIsSyncing(false);
+        setIsFirstLoading(false);
+        return false;
+      }
+
+      setSheetData(result.data);
+      setAuthError('');
+
+      const now = new Date();
+      const timeString = `${
+        now.getMonth() + 1
+      }/${now.getDate()} ${now.getHours()}:${now
+        .getMinutes()
+        .toString()
+        .padStart(2, '0')}`;
+      setLastSyncTime(timeString);
+
+      try {
+        localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, activeToken);
         localStorage.setItem('monstData', JSON.stringify(result.data));
         localStorage.setItem('monstLastSync', timeString);
+      } catch (e) {}
 
-        setIsFirstLoading(false);
-        setIsSyncing(false);
-      })
-      .catch((err) => {
-        console.error('同期エラー:', err);
-        setIsSyncing(false);
-        setIsFirstLoading(false);
-      });
+      setIsFirstLoading(false);
+      setIsSyncing(false);
+      return true;
+    } catch (err) {
+      console.error('同期エラー:', err);
+      setIsSyncing(false);
+      setIsFirstLoading(false);
+      setAuthError('通信エラーが発生しました。時間をおいて再度お試しください。');
+      return false;
+    }
+  };
+
+  // ロック画面の送信ハンドラ
+  const handleUnlockSubmit = async (e) => {
+    e.preventDefault();
+    const trimmed = tokenInput.trim();
+    if (!trimmed) {
+      setAuthError('合言葉を入力してください。');
+      return;
+    }
+    setIsCheckingAuth(true);
+    setAuthError('');
+    const ok = await fetchLatestData(false, trimmed);
+    setIsCheckingAuth(false);
+    if (ok) {
+      setAuthToken(trimmed);
+      setTokenInput('');
+      setShowTokenText(false);
+    }
   };
 
   // イベントの手動完了を切り替え（画面は即時反映＋裏でGASへ同期）
@@ -246,6 +335,7 @@ export default function App() {
 
     try {
       const qs = new URLSearchParams({
+        token: authToken,
         action: 'toggleManualDone',
         eventKey,
         done: nextDone ? 'true' : 'false',
@@ -253,6 +343,13 @@ export default function App() {
       });
       const res = await fetch(`${API_URL}?${qs.toString()}`);
       const json = await res.json();
+
+      if (json && json.code === 'UNAUTHORIZED') {
+        clearAuthAndLock(
+          '合言葉が変更されたためロックしました。新しい合言葉を入力してください。'
+        );
+        return;
+      }
 
       if (json && json.status === 'success' && Array.isArray(json.manualDoneEvents)) {
         setSheetData((prev) => {
@@ -266,6 +363,8 @@ export default function App() {
           } catch (e) {}
           return synced;
         });
+      } else {
+        throw new Error((json && json.message) || '保存に失敗しました');
       }
     } catch (err) {
       console.error('手動完了の保存エラー:', err);
@@ -282,16 +381,23 @@ export default function App() {
   };
 
   useEffect(() => {
+    if (!authToken) {
+      setIsFirstLoading(false);
+      return;
+    }
+
     const savedData = localStorage.getItem('monstData');
     const savedTime = localStorage.getItem('monstLastSync');
 
     if (savedData) {
-      setSheetData(JSON.parse(savedData));
-      setLastSyncTime(savedTime || '不明');
-      setIsFirstLoading(false);
+      try {
+        setSheetData(JSON.parse(savedData));
+        setLastSyncTime(savedTime || '不明');
+        setIsFirstLoading(false);
+      } catch (e) {}
     }
 
-    fetchLatestData(false);
+    fetchLatestData(false, authToken);
   }, []);
 
   // ブラウザ／スマホの「戻る・進む」とタブ状態を同期
@@ -346,15 +452,20 @@ export default function App() {
 
   // タブに応じてページタイトル（ブラウザタブ名＆戻る長押し履歴）を更新
   useEffect(() => {
+    if (!authToken) {
+      document.title = '🔒 ロック中 | モンスト管理ボード';
+      return;
+    }
     const nav = getTabNavInfo(activeTab);
     document.title =
       activeTab === 'ホーム'
         ? 'モンスト管理ボード'
         : `${nav.icon} ${nav.label} | モンスト管理ボード`;
-  }, [activeTab]);
+  }, [activeTab, authToken]);
 
-  // Ctrl+K（Macは⌘+K）で全ページ検索モーダルを開閉
+  // Ctrl+K（Macは⌘+K）で全ページ検索モーダルを開閉（認証後のみ有効）
   useEffect(() => {
+    if (!authToken || !sheetData) return;
     const handleGlobalShortcut = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -364,7 +475,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleGlobalShortcut);
     return () => window.removeEventListener('keydown', handleGlobalShortcut);
-  }, []);
+  }, [authToken, sheetData]);
 
   // ESCキーで共通イベント詳細モーダルを閉じる
   useEffect(() => {
@@ -934,6 +1045,57 @@ export default function App() {
     return { today, isMonstDay, entries: [] };
   }, [sheetData]);
 
+  // 未認証時は合言葉ロック画面のみ表示
+  if (!authToken) {
+    return (
+      <div className="auth-lock-screen">
+        <div className="auth-lock-card">
+          <div className="auth-lock-icon">🔒</div>
+          <h1 className="auth-lock-title">モンスト管理ボード</h1>
+          <p className="auth-lock-desc">
+            閲覧するには合言葉を入力してください。
+            <br />
+            一度解除すると、この端末では次回から自動で開きます。
+          </p>
+
+          <form className="auth-lock-form" onSubmit={handleUnlockSubmit}>
+            <div className="auth-input-wrap">
+              <input
+                type={showTokenText ? 'text' : 'password'}
+                className="auth-input"
+                placeholder="合言葉を入力..."
+                value={tokenInput}
+                onChange={(e) => setTokenInput(e.target.value)}
+                autoComplete="current-password"
+                autoFocus
+                disabled={isCheckingAuth}
+              />
+              <button
+                type="button"
+                className="auth-toggle-vis-btn"
+                onClick={() => setShowTokenText((prev) => !prev)}
+                aria-label={showTokenText ? '合言葉を隠す' : '合言葉を表示'}
+                title={showTokenText ? '隠す' : '表示する'}
+              >
+                {showTokenText ? '🙈' : '👁️'}
+              </button>
+            </div>
+
+            {authError && <div className="auth-error-msg">⚠️ {authError}</div>}
+
+            <button
+              type="submit"
+              className="auth-submit-btn"
+              disabled={isCheckingAuth}
+            >
+              {isCheckingAuth ? '🔄 確認・データ読込中...' : '🔓 解除して開く'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   if (isFirstLoading) {
     return (
       <div className="loading-container">
@@ -950,6 +1112,27 @@ export default function App() {
     return (
       <div className="loading-container">
         <div className="error-text">データの取得に失敗しました。</div>
+        {authError && (
+          <div style={{ color: '#ff8a80', marginTop: '8px', fontSize: '0.88rem' }}>
+            {authError}
+          </div>
+        )}
+        <div className="auth-retry-actions">
+          <button
+            type="button"
+            className="auth-retry-btn"
+            onClick={() => fetchLatestData(true, authToken)}
+          >
+            ↻ 再読み込み
+          </button>
+          <button
+            type="button"
+            className="auth-retry-btn is-secondary"
+            onClick={() => clearAuthAndLock('')}
+          >
+            🔒 合言葉を入れ直す
+          </button>
+        </div>
       </div>
     );
   }
@@ -1598,6 +1781,16 @@ export default function App() {
                 >
                   {LATEST_RELEASE.version}
                 </span>
+              </button>
+
+              <button
+                type="button"
+                className="drawer-lock-btn"
+                onClick={() => clearAuthAndLock('')}
+                title="端末の合言葉を消去してロック画面に戻す"
+              >
+                <span className="drawer-item-icon">🔒</span>
+                <span className="drawer-item-label">ロックする</span>
               </button>
             </div>
           </aside>
