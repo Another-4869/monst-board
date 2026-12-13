@@ -502,6 +502,8 @@ export default function ScheduleTab({
   });
   const [showTodoBadges, setShowTodoBadges] = useState(true);
   const [hideDoneEvents, setHideDoneEvents] = useState(false);
+  // 履歴モード（ToDo要素・完了表記・グレーアウトを全部外し、純粋な時系列順で表示）
+  const [isPureEventMode, setIsPureEventMode] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [selectedTodoDay, setSelectedTodoDay] = useState(null);
@@ -755,10 +757,17 @@ export default function ScheduleTab({
       return ev.end >= rangeStart && ev.start <= rangeEnd;
     });
 
-    merged.sort(
-      (a, b) =>
-        a.end - b.end || a.start - b.start || a.title.localeCompare(b.title)
-    );
+    if (isPureEventMode) {
+      merged.sort(
+        (a, b) =>
+          a.start - b.start || a.end - b.end || a.title.localeCompare(b.title)
+      );
+    } else {
+      merged.sort(
+        (a, b) =>
+          a.end - b.end || a.start - b.start || a.title.localeCompare(b.title)
+      );
+    }
 
     const nowMs = Date.now();
     const result = {};
@@ -819,28 +828,38 @@ export default function ScheduleTab({
         return { ...row, todoState, todoStatusLabel, isEnded };
       });
 
-      if (hideDoneEvents) {
+      if (!isPureEventMode && hideDoneEvents) {
         const beforeLen = rowsArr.length;
         rowsArr = rowsArr.filter((r) => r.todoState !== 'done');
         hiddenDone += beforeLen - rowsArr.length;
       }
 
-      // 並び順：①未完了（開催中・今後） → ②完了済 → ③期間終了（現在時刻より前に終了）
-      rowsArr.sort((a, b) => {
-        const getRank = (r) => {
-          if (r.isEnded) return 2;
-          if (r.todoState === 'done') return 1;
-          return 0;
-        };
-        const aRank = getRank(a);
-        const bRank = getRank(b);
-        if (aRank !== bRank) return aRank - bRank;
-        return (
-          a.maxEnd - b.maxEnd ||
-          a.minStart - b.minStart ||
-          a.label.localeCompare(b.label)
+      if (isPureEventMode) {
+        // 履歴モード：完了・終了で下に追いやらず純粋な時系列順（開始日時 → 終了日時）
+        rowsArr.sort(
+          (a, b) =>
+            a.minStart - b.minStart ||
+            a.maxEnd - b.maxEnd ||
+            a.label.localeCompare(b.label)
         );
-      });
+      } else {
+        // 通常モード：①未完了（開催中・今後） → ②完了済 → ③期間終了
+        rowsArr.sort((a, b) => {
+          const getRank = (r) => {
+            if (r.isEnded) return 2;
+            if (r.todoState === 'done') return 1;
+            return 0;
+          };
+          const aRank = getRank(a);
+          const bRank = getRank(b);
+          if (aRank !== bRank) return aRank - bRank;
+          return (
+            a.maxEnd - b.maxEnd ||
+            a.minStart - b.minStart ||
+            a.label.localeCompare(b.label)
+          );
+        });
+      }
 
       result[key] = rowsArr;
       rowTotal += rowsArr.length;
@@ -851,7 +870,15 @@ export default function ScheduleTab({
       totalVisibleCount: rowTotal,
       hiddenDoneCount: hiddenDone,
     };
-  }, [officialEvents, periodicEvents, enabledCats, hideDoneEvents, rangeStart, rangeEnd]);
+  }, [
+    officialEvents,
+    periodicEvents,
+    enabledCats,
+    hideDoneEvents,
+    isPureEventMode,
+    rangeStart,
+    rangeEnd,
+  ]);
 
   // 3.5 全期間キーワード検索（,区切りでOR / スペース区切りでAND）
   const searchResults = useMemo(() => {
@@ -860,7 +887,9 @@ export default function ScheduleTab({
     return officialEvents
       .filter((ev) => {
         if (!enabledCats[ev.category]) return false;
-        if (hideDoneEvents && ev.todoState === 'done') return false;
+        if (!isPureEventMode && hideDoneEvents && ev.todoState === 'done') {
+          return false;
+        }
         const haystack = `${ev.title} ${ev.groupName} ${ev.category} ${ev.attrColor}`;
         return matchesMultiSearch(haystack, searchQuery);
       })
@@ -868,7 +897,7 @@ export default function ScheduleTab({
         (a, b) =>
           b.start - a.start || b.end - a.end || a.title.localeCompare(b.title)
       );
-  }, [searchQuery, officialEvents, enabledCats, hideDoneEvents]);
+  }, [searchQuery, officialEvents, enabledCats, hideDoneEvents, isPureEventMode]);
 
   // 4. 「日別記録」シートから日表示用の Ⅰ〜Ⅴ データを取得
   const dailyLogForAnchor = useMemo(() => {
@@ -935,6 +964,14 @@ export default function ScheduleTab({
     setEnabledCats((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
+  const togglePureEventMode = () => {
+    setIsPureEventMode((prev) => {
+      const next = !prev;
+      if (next) setSelectedTodoDay(null);
+      return next;
+    });
+  };
+
   const periodHeading = useMemo(() => {
     const first = visibleDays[0];
     const last = visibleDays[visibleDays.length - 1];
@@ -952,7 +989,7 @@ export default function ScheduleTab({
   }, [viewMode, visibleDays]);
 
   const getBarColorClass = (ev) => {
-    if (ev.todoState === 'done') {
+    if (!isPureEventMode && ev.todoState === 'done') {
       return 'cat-done';
     }
     if (ev.attrColor && ATTR_COLOR_MAP[ev.attrColor]) {
@@ -1065,22 +1102,41 @@ export default function ScheduleTab({
               <span>{cat.label}</span>
             </label>
           ))}
-          <label className="sch-filter-chip">
+          <label
+            className={`sch-filter-chip ${isPureEventMode ? 'is-disabled' : ''}`}
+          >
             <input
               type="checkbox"
-              checked={showTodoBadges}
+              checked={!isPureEventMode && showTodoBadges}
+              disabled={isPureEventMode}
               onChange={() => setShowTodoBadges((v) => !v)}
             />
             <span>📋 ToDo期限</span>
           </label>
-          <label className="sch-filter-chip sch-filter-hide-done">
+          <label
+            className={`sch-filter-chip sch-filter-hide-done ${
+              isPureEventMode ? 'is-disabled' : ''
+            }`}
+          >
             <input
               type="checkbox"
-              checked={hideDoneEvents}
+              checked={!isPureEventMode && hideDoneEvents}
+              disabled={isPureEventMode}
               onChange={() => setHideDoneEvents((v) => !v)}
             />
             <span>✅ 完了を隠す</span>
           </label>
+          <button
+            type="button"
+            className={`sch-pure-mode-btn ${isPureEventMode ? 'is-active' : ''}`}
+            onClick={togglePureEventMode}
+            title="ToDo・完了表記・グレーアウトを非表示にし、純粋な時系列順でイベントを見返します"
+          >
+            <span>📅 履歴モード</span>
+            <span className="sch-pure-mode-state">
+              {isPureEventMode ? 'ON' : 'OFF'}
+            </span>
+          </button>
         </div>
 
         <div className="schedule-filter-right">
@@ -1107,7 +1163,7 @@ export default function ScheduleTab({
           <div className="schedule-count-label">
             {isSearching
               ? `${searchResults.length}件ヒット`
-              : hiddenDoneCount > 0
+              : !isPureEventMode && hiddenDoneCount > 0
               ? `${totalVisibleCount}件表示（完了${hiddenDoneCount}件非表示）`
               : `${totalVisibleCount}件表示`}
           </div>
@@ -1143,7 +1199,7 @@ export default function ScheduleTab({
                   <div
                     key={ev.id}
                     className={`sch-search-card ${
-                      ev.todoState === 'done' ? 'is-done' : ''
+                      !isPureEventMode && ev.todoState === 'done' ? 'is-done' : ''
                     }`}
                     onClick={() => setSelectedEvent(ev)}
                   >
@@ -1166,7 +1222,11 @@ export default function ScheduleTab({
                         <span className={`sch-status-badge ${status.className}`}>
                           {status.label}
                         </span>
-                        {renderTodoLinkBadgeHelper(ev.todoState, ev.todoStatusLabel)}
+                        {!isPureEventMode &&
+                          renderTodoLinkBadgeHelper(
+                            ev.todoState,
+                            ev.todoStatusLabel
+                          )}
                       </div>
                       <div className="sch-search-title">
                         {ev.groupName ? `${ev.groupName}：${ev.title}` : ev.title}
@@ -1219,7 +1279,7 @@ export default function ScheduleTab({
             </div>
           </div>
 
-          {showTodoBadges && dayTodos.length > 0 && (
+          {!isPureEventMode && showTodoBadges && dayTodos.length > 0 && (
             <div className="sch-day-card sch-day-todo-card">
               <div className="sch-day-card-header">
                 <span>📋 この日が期限のToDo（{dayTodos.length}件）</span>
@@ -1261,11 +1321,17 @@ export default function ScheduleTab({
                       >
                         <div className="sch-day-ev-top">
                           <span className="sch-day-ev-title">
-                            {ev.todoState === 'done' ? '✅ ' : ''}
+                            {!isPureEventMode && ev.todoState === 'done'
+                              ? '✅ '
+                              : ''}
                             {ev.groupName ? `${ev.groupName}：${ev.title}` : ev.title}
                           </span>
                           <div className="sch-day-ev-right-meta">
-                            {renderTodoLinkBadgeHelper(ev.todoState, ev.todoStatusLabel)}
+                            {!isPureEventMode &&
+                              renderTodoLinkBadgeHelper(
+                                ev.todoState,
+                                ev.todoStatusLabel
+                              )}
                             <span className="sch-day-ev-source">{ev.sourceLabel}</span>
                           </div>
                         </div>
@@ -1289,7 +1355,7 @@ export default function ScheduleTab({
             }`}
             style={{
               minWidth:
-                viewMode === 'month' ? `${220 + visibleDays.length * 46}px` : '780px',
+                viewMode === 'month' ? `${220 + visibleDays.length * 36}px` : '780px',
             }}
           >
             {/* 日付ヘッダー行 */}
@@ -1306,7 +1372,8 @@ export default function ScheduleTab({
                   const key = toDateKey(d);
                   const isToday = key === todayKey;
                   const dow = d.getDay();
-                  const todos = showTodoBadges ? todosByDate[key] || [] : [];
+                  const todos =
+                    !isPureEventMode && showTodoBadges ? todosByDate[key] || [] : [];
                   return (
                     <div
                       key={key}
@@ -1361,8 +1428,12 @@ export default function ScheduleTab({
                       <div
                         key={row.rowKey}
                         className={`sch-gantt-row ${
-                          row.todoState === 'done' ? 'is-done-row' : ''
-                        } ${row.isEnded ? 'is-ended-row' : ''}`}
+                          !isPureEventMode && row.todoState === 'done'
+                            ? 'is-done-row'
+                            : ''
+                        } ${
+                          !isPureEventMode && row.isEnded ? 'is-ended-row' : ''
+                        }`}
                       >
                         <div
                           className="sch-label-col sch-row-label"
@@ -1375,7 +1446,11 @@ export default function ScheduleTab({
                           </div>
                           <div className="sch-row-sub-line">
                             <span className="sch-row-sub">{row.subLabel}</span>
-                            {renderTodoLinkBadgeHelper(row.todoState, row.todoStatusLabel)}
+                            {!isPureEventMode &&
+                              renderTodoLinkBadgeHelper(
+                                row.todoState,
+                                row.todoStatusLabel
+                              )}
                           </div>
                         </div>
 
@@ -1428,7 +1503,9 @@ export default function ScheduleTab({
                                   onClick={() => setSelectedEvent(ev)}
                                 >
                                   <span className="sch-bar-text">
-                                    {ev.todoState === 'done' ? `✅ ${ev.title}` : ev.title}
+                                    {!isPureEventMode && ev.todoState === 'done'
+                                      ? `✅ ${ev.title}`
+                                      : ev.title}
                                   </span>
                                 </button>
                               );
@@ -1447,8 +1524,16 @@ export default function ScheduleTab({
 
       {/* フッター注記 */}
       <div className="schedule-footer-note">
-        <span>青＝クエスト / 黄＝イベント/コラボ / 橙＝ガチャ / 緑＝キャンペーン / 紫＝その他 / 灰＝完了済（書庫は属性5色）。</span>
-        <span>日付クリックで「日表示」、バー・📋クリックで詳細・手動完了の切替ができます。</span>
+        {isPureEventMode ? (
+          <span>
+            📅 履歴モード中：ToDo・完了表記・グレーアウトを非表示にし、開始日時順で表示しています（バークリックで詳細確認可）。
+          </span>
+        ) : (
+          <>
+            <span>青＝クエスト / 黄＝イベント/コラボ / 橙＝ガチャ / 緑＝キャンペーン / 紫＝その他 / 灰＝完了済（書庫は属性5色）。</span>
+            <span>日付クリックで「日表示」、バー・📋クリックで詳細・手動完了の切替ができます。</span>
+          </>
+        )}
       </div>
 
       {/* 共通イベント詳細モーダル */}

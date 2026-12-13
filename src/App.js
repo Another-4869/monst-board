@@ -1,6 +1,6 @@
-// アプリ本体・ホーム画面・タブ切替＆データ同期・合言葉ロック
+// アプリ本体・ホーム画面・タブ切替＆データ同期・合言葉ロック・毎時00分自動同期
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import './style.css';
 
 import CharacterTab, { CharacterDetailModal } from './components/CharacterTab';
@@ -39,6 +39,14 @@ import ChangelogTab, { CHANGELOG_DATA } from './components/ChangelogTab';
 import GlobalSearchModal from './components/GlobalSearchModal';
 
 const AUTH_TOKEN_STORAGE_KEY = 'monstBoardAuthToken';
+const AUTO_SYNC_RETRY_DELAY_MS = 5 * 60 * 1000; // 通信エラー時の再試行待機（5分）
+
+// 指定時刻が属する「○時00分00秒」のタイムスタンプを取得
+const getHourStartMs = (ms = Date.now()) => {
+  const d = new Date(ms);
+  d.setMinutes(0, 0, 0);
+  return d.getTime();
+};
 
 // ChangelogTab.js の一番上にある最新バージョンと日付を自動取得
 const LATEST_RELEASE = CHANGELOG_DATA[0] || {
@@ -205,8 +213,16 @@ export default function App() {
   const API_URL =
     'https://script.google.com/macros/s/AKfycbwib0t7ry7W0YFitVtnwLp0FFI1hhMBMFNfpaWz_LqGRau5nB3PdnP2GGxIytCmRnvziA/exec';
 
+  const lastSyncTimestampRef = useRef(0);
+  const nextAutoSyncRetryRef = useRef(0);
+  const isSyncingRef = useRef(false);
+  const fetchLatestDataRef = useRef(null);
+
   // 認証情報と端末キャッシュを消してロック画面へ戻す
   const clearAuthAndLock = (errorMessage = '') => {
+    lastSyncTimestampRef.current = 0;
+    nextAutoSyncRetryRef.current = 0;
+    isSyncingRef.current = false;
     try {
       localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
       localStorage.removeItem('monstData');
@@ -233,7 +249,11 @@ export default function App() {
       setIsSyncing(false);
       return false;
     }
+    if (isSyncingRef.current && tokenOverride === null) {
+      return false;
+    }
 
+    isSyncingRef.current = true;
     setIsSyncing(true);
     const qs = new URLSearchParams({ token: activeToken });
     if (forceRefresh) qs.set('refresh', '1');
@@ -256,6 +276,7 @@ export default function App() {
           return false;
         }
 
+        nextAutoSyncRetryRef.current = Date.now() + AUTO_SYNC_RETRY_DELAY_MS;
         setIsSyncing(false);
         setIsFirstLoading(false);
         return false;
@@ -263,6 +284,8 @@ export default function App() {
 
       setSheetData(result.data);
       setAuthError('');
+      lastSyncTimestampRef.current = Date.now();
+      nextAutoSyncRetryRef.current = 0;
 
       const now = new Date();
       const timeString = `${
@@ -284,12 +307,19 @@ export default function App() {
       return true;
     } catch (err) {
       console.error('同期エラー:', err);
+      nextAutoSyncRetryRef.current = Date.now() + AUTO_SYNC_RETRY_DELAY_MS;
       setIsSyncing(false);
       setIsFirstLoading(false);
-      setAuthError('通信エラーが発生しました。時間をおいて再度お試しください。');
+      if (tokenOverride !== null || !sheetData) {
+        setAuthError('通信エラーが発生しました。時間をおいて再度お試しください。');
+      }
       return false;
+    } finally {
+      isSyncingRef.current = false;
     }
   };
+
+  fetchLatestDataRef.current = fetchLatestData;
 
   // ロック画面の送信ハンドラ
   const handleUnlockSubmit = async (e) => {
@@ -399,6 +429,50 @@ export default function App() {
 
     fetchLatestData(false, authToken);
   }, []);
+
+  // 毎時00分に自動同期（スリープ復帰・タブ復帰時に00分をまたいでいれば即同期）
+  useEffect(() => {
+    if (!authToken) return;
+
+    let exactTimerId = null;
+
+    const checkAndAutoSync = () => {
+      if (document.hidden) return;
+      if (isSyncingRef.current) return;
+      if (Date.now() < nextAutoSyncRetryRef.current) return;
+
+      if (
+        lastSyncTimestampRef.current > 0 &&
+        getHourStartMs(Date.now()) > getHourStartMs(lastSyncTimestampRef.current)
+      ) {
+        if (fetchLatestDataRef.current) {
+          fetchLatestDataRef.current(false);
+        }
+      }
+    };
+
+    const scheduleNextHour = () => {
+      const now = Date.now();
+      const nextHourMs = getHourStartMs(now) + 60 * 60 * 1000;
+      const delayMs = Math.max(1000, nextHourMs - now + 1000);
+      exactTimerId = window.setTimeout(() => {
+        checkAndAutoSync();
+        scheduleNextHour();
+      }, delayMs);
+    };
+
+    scheduleNextHour();
+    const fallbackTimerId = window.setInterval(checkAndAutoSync, 30 * 1000);
+    window.addEventListener('visibilitychange', checkAndAutoSync);
+    window.addEventListener('focus', checkAndAutoSync);
+
+    return () => {
+      if (exactTimerId) window.clearTimeout(exactTimerId);
+      window.clearInterval(fallbackTimerId);
+      window.removeEventListener('visibilitychange', checkAndAutoSync);
+      window.removeEventListener('focus', checkAndAutoSync);
+    };
+  }, [authToken]);
 
   // ブラウザ／スマホの「戻る・進む」とタブ状態を同期
   useEffect(() => {
