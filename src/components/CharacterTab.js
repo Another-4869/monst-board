@@ -262,41 +262,55 @@ export function CharacterDetailModal({
 
     const usedQuests = [];
     activeParsedFormations.forEach((q) => {
-      const matchedSlots = q.slots.filter((s) => {
-        if (!isSameCharForFormation(s.charName, character.name)) return false;
-        const slotAcc = normalizeName(s.account);
-        if (
-          slotAcc &&
-          knownAccountSet.has(slotAcc) &&
-          !ownedAccountSet.has(slotAcc)
-        ) {
-          return false;
-        }
-        return true;
-      });
-      if (matchedSlots.length > 0) {
+      const annotatedSlots = (q.slots || [])
+        .filter((s) => s.charName || s.account || s.fruits || s.crest)
+        .map((s) => {
+          const isMatchedName = isSameCharForFormation(
+            s.charName,
+            character.name
+          );
+          const slotAcc = normalizeName(s.account);
+          const isAccMismatch =
+            slotAcc &&
+            knownAccountSet.has(slotAcc) &&
+            !ownedAccountSet.has(slotAcc);
+          return {
+            ...s,
+            isTargetChar: Boolean(isMatchedName && !isAccMismatch),
+          };
+        });
+
+      if (annotatedSlots.some((s) => s.isTargetChar)) {
         usedQuests.push({
           id: q.id,
           category: q.category,
           questName: q.questName,
           attr: q.attr || detectFallbackAttr(q.questName, q.slots),
           isVisible: q.isVisible,
-          matchedSlots,
+          guardian: q.guardian || q.guardianBeast || q.shugoju || '',
+          updatedAt: q.updatedAt || q.date || '',
+          slots: annotatedSlots,
         });
       }
     });
 
+    const spec = character.spec || { hasSpec: false };
     const searchQuery = `モンスト ${character.name} 評価 gamewith`;
-    const performanceSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(
+    const fallbackSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(
       searchQuery
     )}`;
+    const hasDirectGamewithUrl = Boolean(spec.gamewithUrl);
+    const performanceSearchUrl = hasDirectGamewithUrl
+      ? spec.gamewithUrl
+      : fallbackSearchUrl;
 
     return {
       ...character,
-      spec: character.spec || { hasSpec: false },
+      spec,
       hasWakuRow: Boolean(fruitsMap),
       ownedFruitEntries,
       usedQuests,
+      hasDirectGamewithUrl,
       performanceSearchUrl,
     };
   }, [character, activeWakuLookup, activeParsedFormations]);
@@ -387,7 +401,9 @@ export function CharacterDetailModal({
                 rel="noopener noreferrer"
                 className="char-perf-mini-link"
               >
-                🔎 GameWithで詳細を見る ↗
+                {detail.hasDirectGamewithUrl
+                  ? '📖 GameWithで詳細を見る ↗'
+                  : '🔎 GameWithで検索 ↗'}
               </a>
             </div>
 
@@ -533,7 +549,7 @@ export function CharacterDetailModal({
             )}
           </div>
 
-          {/* 3. 使用中の編成（編成シート逆引き） */}
+          {/* 3. 使用中の編成（編成シート逆引き・パーティ全員表示） */}
           <div className="char-modal-section">
             <h4 className="char-modal-section-title">
               ⚔️ 使用中の編成（{detail.usedQuests.length} 件）
@@ -553,17 +569,40 @@ export function CharacterDetailModal({
                     }`}
                   >
                     <div className="char-used-quest-top">
-                      <span className="quest-category-badge">{q.category}</span>
-                      <span className="char-used-quest-name">
-                        {q.questName}
-                        {!q.isVisible && (
-                          <span className="char-hidden-tag"> (非表示)</span>
-                        )}
-                      </span>
+                      <div className="char-used-quest-title-wrap">
+                        <span className="quest-category-badge">
+                          {q.category}
+                        </span>
+                        <span className="char-used-quest-name">
+                          {q.questName}
+                          {!q.isVisible && (
+                            <span className="char-hidden-tag"> (非表示)</span>
+                          )}
+                        </span>
+                      </div>
+                      {(q.guardian || q.updatedAt) && (
+                        <div className="char-used-quest-meta">
+                          {q.guardian && (
+                            <span className="char-used-guardian-badge">
+                              守護獣: {q.guardian}
+                            </span>
+                          )}
+                          {q.updatedAt && (
+                            <span className="char-used-date">
+                              {q.updatedAt}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className="char-used-slots">
-                      {q.matchedSlots.map((slot, sIdx) => (
-                        <div key={sIdx} className="char-used-slot-line">
+                      {q.slots.map((slot, sIdx) => (
+                        <div
+                          key={sIdx}
+                          className={`char-used-slot-line ${
+                            slot.isTargetChar ? 'is-target-char' : ''
+                          }`}
+                        >
                           <span className="slot-number">{slot.slotLabel}</span>
                           <span
                             className={`slot-account ${
@@ -571,6 +610,13 @@ export function CharacterDetailModal({
                             }`}
                           >
                             {slot.account || '-'}
+                          </span>
+                          <span
+                            className={`char-used-slot-name ${
+                              slot.isTargetChar ? 'is-target' : ''
+                            }`}
+                          >
+                            {slot.charName || '-'}
                           </span>
                           <div className="char-used-slot-tags">
                             {slot.fruits && (

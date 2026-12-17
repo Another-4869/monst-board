@@ -7432,3 +7432,62 @@
   color: #fed7aa;
   box-shadow: 0 0 8px rgba(234, 88, 12, 0.2);
 }
+
+/* キャラ詳細：使用中の編成（全枠表示＆対象キャラ強調） */
+.char-used-quest-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.char-used-quest-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.char-used-quest-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.char-used-guardian-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: rgba(14, 165, 233, 0.14);
+  color: #7dd3fc;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.char-used-date {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.char-used-slot-name {
+  font-weight: 700;
+  font-size: 13px;
+  color: #e2e8f0;
+  min-width: 100px;
+  flex-shrink: 0;
+}
+
+.char-used-slot-line.is-target-char {
+  background: rgba(56, 189, 248, 0.1);
+  border-radius: 6px;
+  padding: 4px 6px;
+  margin: 0 -6px;
+}
+
+.char-used-slot-name.is-target {
+  color: #7dd3fc;
+}
