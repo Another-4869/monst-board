@@ -6584,3 +6584,851 @@
   left: 12px;
   display: inline-block;
 }
+
+/* =========================================================
+   キャラタブ：性能フィルタ ＆ 画像なし特化 性能カードデザイン
+   ========================================================= */
+   .char-spec-filter-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex: 1;
+  }
+  
+  .char-filter-divider {
+    width: 1px;
+    height: 22px;
+    background-color: #3a3a3a;
+    margin: 0 2px;
+  }
+  
+  .char-hit-btn.is-reflect.active {
+    background-color: #ef5350;
+    border-color: #ef5350;
+    color: #fff;
+  }
+  
+  .char-hit-btn.is-pierce.active {
+    background-color: #29b6f6;
+    border-color: #29b6f6;
+    color: #000;
+  }
+  
+  .char-form-filter-btn.is-shin.active {
+    background: linear-gradient(135deg, #f59e0b, #dc2626);
+    border-color: #fbbf24;
+    color: #fff;
+  }
+  
+  .char-form-filter-btn.is-kai.active {
+    background: linear-gradient(135deg, #7c3aed, #2563eb);
+    border-color: #a78bfa;
+    color: #fff;
+  }
+  
+  .char-form-filter-btn.is-jushin.active {
+    background: linear-gradient(135deg, #d97706, #ea580c);
+    border-color: #fdba74;
+    color: #fff;
+  }
+  
+  /* 主要ギミックANDフィルタ */
+  .char-gimmick-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 1;
+  }
+  
+  .char-gimmick-btn {
+    padding: 5px 11px;
+    border: 1px solid #3c4657;
+    border-radius: 6px;
+    background-color: #222833;
+    color: #cbd5e1;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  
+  .char-gimmick-btn:hover {
+    background-color: #2c3545;
+    border-color: #60a5fa;
+    color: #fff;
+  }
+  
+  .char-gimmick-btn.active {
+    background: rgba(56, 189, 248, 0.22);
+    border-color: #38bdf8;
+    color: #7dd3fc;
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+  }
+  
+  /* 一覧カードの属性アクセント ＆ 性能サマリー */
+  .char-card {
+    border-left-width: 4px;
+  }
+  .char-card.char-card-attr-火 { border-left-color: #e53935; }
+  .char-card.char-card-attr-水 { border-left-color: #1e88e5; }
+  .char-card.char-card-attr-木 { border-left-color: #43a047; }
+  .char-card.char-card-attr-光 { border-left-color: #fbc02d; }
+  .char-card.char-card-attr-闇 { border-left-color: #8e24aa; }
+  
+  .char-info {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  
+  .char-card-type-meta {
+    color: #93c5fd;
+    font-weight: 600;
+  }
+  
+  .char-card-gimmicks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: -8px;
+    margin-bottom: 12px;
+  }
+  
+  .char-card-gimmick-chip {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(56, 189, 248, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.32);
+    color: #7dd3fc;
+  }
+  
+  /* 進化形態バッジ（共通） */
+  .char-form-badge {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+  }
+  
+  .char-form-badge.compact {
+    font-size: 0.68rem;
+    padding: 1px 6px;
+  }
+  
+  .char-form-badge.form-shin {
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(220, 38, 38, 0.32));
+    border: 1px solid rgba(251, 191, 36, 0.65);
+    color: #fde68a;
+    box-shadow: 0 0 8px rgba(245, 158, 11, 0.2);
+  }
+  
+  .char-form-badge.form-kai {
+    background: linear-gradient(135deg, rgba(124, 58, 237, 0.28), rgba(37, 99, 235, 0.28));
+    border: 1px solid rgba(167, 139, 250, 0.55);
+    color: #ddd6fe;
+  }
+  
+  .char-form-badge.form-jushin {
+    background: rgba(234, 88, 12, 0.22);
+    border: 1px solid rgba(251, 146, 60, 0.5);
+    color: #fed7aa;
+  }
+  
+  /* キャラ詳細モーダル：属性テーマ ＆ ヒーローヘッダー */
+  .char-modal.char-modal-spec-ready {
+    max-width: 650px;
+    padding: 0;
+    overflow: hidden;
+    gap: 0;
+  }
+  
+  .char-modal.char-modal-spec-ready .char-modal-body {
+    padding: 16px 20px;
+  }
+  
+  .char-modal.char-modal-spec-ready .sch-modal-footer {
+    margin-top: 0;
+    padding: 12px 20px 16px;
+    border-top: 1px solid #242d3d;
+    background: #131821;
+  }
+  
+  .char-modal-hero {
+    padding: 16px 20px 14px;
+    border-bottom: 1px solid #2a3447;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    background: #1b2230;
+  }
+  
+  .char-modal-hero.hero-attr-火 {
+    background: linear-gradient(135deg, rgba(229, 57, 53, 0.24) 0%, #171d29 68%);
+    border-top: 3px solid #ef4444;
+  }
+  .char-modal-hero.hero-attr-水 {
+    background: linear-gradient(135deg, rgba(30, 136, 229, 0.24) 0%, #171d29 68%);
+    border-top: 3px solid #3b82f6;
+  }
+  .char-modal-hero.hero-attr-木 {
+    background: linear-gradient(135deg, rgba(67, 160, 71, 0.24) 0%, #171d29 68%);
+    border-top: 3px solid #22c55e;
+  }
+  .char-modal-hero.hero-attr-光 {
+    background: linear-gradient(135deg, rgba(251, 192, 45, 0.22) 0%, #171d29 68%);
+    border-top: 3px solid #facc15;
+  }
+  .char-modal-hero.hero-attr-闇 {
+    background: linear-gradient(135deg, rgba(142, 36, 170, 0.28) 0%, #171d29 68%);
+    border-top: 3px solid #a855f7;
+  }
+  
+  .char-modal-hero-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  
+  .char-modal-hero-left {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    min-width: 0;
+  }
+  
+  /* 画像の代わりになるCSS属性エンブレム */
+  .char-emblem {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    border: 2px solid rgba(255, 255, 255, 0.25);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    position: relative;
+  }
+  
+  .char-emblem.emblem-火 { background: linear-gradient(145deg, #ef4444, #991b1b); color: #fff; }
+  .char-emblem.emblem-水 { background: linear-gradient(145deg, #3b82f6, #1e3a8a); color: #fff; }
+  .char-emblem.emblem-木 { background: linear-gradient(145deg, #22c55e, #14532d); color: #fff; }
+  .char-emblem.emblem-光 { background: linear-gradient(145deg, #facc15, #a16207); color: #1a1300; }
+  .char-emblem.emblem-闇 { background: linear-gradient(145deg, #a855f7, #581c87); color: #fff; }
+  
+  .char-emblem-kanji {
+    font-size: 1.35rem;
+    font-weight: 900;
+    line-height: 1;
+  }
+  
+  .char-emblem-hit {
+    margin-top: 2px;
+    font-size: 0.62rem;
+    font-weight: 800;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.45);
+    color: #f8fafc;
+    line-height: 1.35;
+  }
+  
+  .char-modal-hero-titles {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  
+  .char-modal-hero-sub {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  
+  .char-hero-no {
+    font-family: monospace;
+    font-size: 0.8rem;
+    color: #94a3b8;
+    font-weight: 700;
+  }
+  
+  .char-hero-owned {
+    font-size: 0.76rem;
+    color: #7dd3fc;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid rgba(79, 195, 247, 0.35);
+    padding: 1px 8px;
+    border-radius: 999px;
+  }
+  
+  .char-modal-chip-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  
+  .spec-type-chip {
+    font-size: 0.75rem;
+    font-weight: 800;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: #232c3d;
+    color: #e2e8f0;
+    border: 1px solid #38465e;
+  }
+  
+  .spec-type-chip.is-reflect {
+    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(248, 113, 113, 0.5);
+    color: #fca5a5;
+  }
+  
+  .spec-type-chip.is-pierce {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #7dd3fc;
+  }
+  
+  .spec-type-chip.is-battle {
+    background: rgba(250, 204, 21, 0.14);
+    border-color: rgba(250, 204, 21, 0.4);
+    color: #fde047;
+  }
+  
+  .spec-type-chip.is-race {
+    background: rgba(148, 163, 184, 0.14);
+    border-color: rgba(148, 163, 184, 0.38);
+    color: #cbd5e1;
+  }
+  
+  /* 性能セクション見出し＆小型GameWithリンク */
+  .char-modal-section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  
+  .char-perf-mini-link {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #93c5fd;
+    text-decoration: none;
+    background: rgba(59, 130, 246, 0.14);
+    border: 1px solid rgba(96, 165, 250, 0.4);
+    border-radius: 6px;
+    padding: 4px 9px;
+    transition: background 0.15s, color 0.15s;
+  }
+  
+  .char-perf-mini-link:hover {
+    background: rgba(59, 130, 246, 0.3);
+    color: #fff;
+  }
+  
+  /* 性能カード群 */
+  .spec-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  
+  .spec-card {
+    background: #10151f;
+    border: 1px solid #263144;
+    border-radius: 10px;
+    padding: 11px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  
+  .spec-card.is-shin-card {
+    background: linear-gradient(180deg, rgba(245, 158, 11, 0.08) 0%, #10151f 100%);
+    border-color: rgba(245, 158, 11, 0.38);
+  }
+  
+  .spec-card.is-ss-card {
+    background: linear-gradient(180deg, rgba(239, 68, 68, 0.07) 0%, #10151f 100%);
+    border-color: rgba(248, 113, 113, 0.32);
+    gap: 7px;
+  }
+  
+  .spec-card-row {
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1fr);
+    align-items: start;
+    gap: 10px;
+  }
+  
+  .spec-card-row + .spec-card-row {
+    padding-top: 9px;
+    border-top: 1px solid #1e2736;
+  }
+  
+  .spec-row-label {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.71rem;
+    font-weight: 800;
+    padding: 3px 6px;
+    border-radius: 5px;
+    text-align: center;
+    white-space: nowrap;
+  }
+  
+  .spec-row-label.is-abi {
+    background: rgba(56, 189, 248, 0.18);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.38);
+  }
+  
+  .spec-row-label.is-gauge {
+    background: rgba(34, 197, 94, 0.18);
+    color: #86efac;
+    border: 1px solid rgba(74, 222, 128, 0.4);
+  }
+  
+  .spec-row-label.is-connect {
+    background: rgba(139, 92, 246, 0.22);
+    color: #ddd6fe;
+    border: 1px solid rgba(167, 139, 250, 0.45);
+  }
+  
+  .spec-row-label.is-shot {
+    background: rgba(245, 158, 11, 0.22);
+    color: #fde68a;
+    border: 1px solid rgba(251, 191, 36, 0.45);
+  }
+  
+  .spec-row-label.is-assist {
+    background: rgba(236, 72, 153, 0.2);
+    color: #fbcfe8;
+    border: 1px solid rgba(244, 114, 182, 0.45);
+  }
+  
+  .spec-row-label.is-ss {
+    background: rgba(239, 68, 68, 0.22);
+    color: #fca5a5;
+    border: 1px solid rgba(248, 113, 113, 0.48);
+    min-width: 44px;
+  }
+  
+  .spec-row-label.is-main {
+    background: rgba(251, 146, 60, 0.2);
+    color: #fdba74;
+    border: 1px solid rgba(251, 146, 60, 0.42);
+  }
+  
+  .spec-row-label.is-sub {
+    background: rgba(148, 163, 184, 0.18);
+    color: #cbd5e1;
+    border: 1px solid rgba(148, 163, 184, 0.38);
+  }
+  
+  .spec-row-label.is-luck {
+    background: rgba(16, 185, 129, 0.18);
+    color: #6ee7b7;
+    border: 1px solid rgba(52, 211, 153, 0.4);
+  }
+  
+  /* アビリティピル */
+  .spec-ability-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  
+  .spec-ability-pill {
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 6px;
+    line-height: 1.35;
+    background: #1b2433;
+    border: 1px solid #313e54;
+    color: #e2e8f0;
+  }
+  
+  .spec-ability-pill.cat-gimmick {
+    background: rgba(37, 99, 235, 0.2);
+    border-color: rgba(96, 165, 250, 0.45);
+    color: #bfdbfe;
+  }
+  
+  .spec-ability-pill.cat-gimmick.is-super {
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.28), rgba(37, 99, 235, 0.28));
+    border-color: #38bdf8;
+    color: #e0f2fe;
+  }
+  
+  .spec-ability-pill.cat-killer {
+    background: rgba(239, 68, 68, 0.18);
+    border-color: rgba(248, 113, 113, 0.45);
+    color: #fecaca;
+  }
+  
+  .spec-ability-pill.cat-support {
+    background: rgba(16, 185, 129, 0.16);
+    border-color: rgba(52, 211, 153, 0.38);
+    color: #a7f3d0;
+  }
+  
+  /* コネクト発動条件 */
+  .spec-connect-body {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  
+  .spec-connect-cond {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding-top: 6px;
+    border-top: 1px dashed #2e3a50;
+    font-size: 0.78rem;
+    color: #cbd5e1;
+    line-height: 1.45;
+  }
+  
+  .spec-cond-tag {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #c4b5fd;
+    background: rgba(139, 92, 246, 0.18);
+    border: 1px solid rgba(167, 139, 250, 0.35);
+    padding: 0 5px;
+    border-radius: 4px;
+    flex-shrink: 0;
+  }
+  
+  .spec-skill-text {
+    font-size: 0.84rem;
+    color: #f1f5f9;
+    line-height: 1.5;
+    padding-top: 1px;
+  }
+  
+  /* SSブロック */
+  .spec-ss-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  
+  .spec-ss-turn-badge {
+    font-family: monospace;
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: #fde68a;
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(251, 191, 36, 0.45);
+    padding: 2px 9px;
+    border-radius: 999px;
+  }
+  
+  .spec-ss-desc {
+    font-size: 0.85rem;
+    color: #f1f5f9;
+    line-height: 1.55;
+  }
+  
+  /* 友情・サブ友情・ラックスキル */
+  .spec-bottom-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  
+  .spec-friendship-box,
+  .spec-luck-box {
+    background: #10151f;
+    border: 1px solid #263144;
+    border-radius: 9px;
+    padding: 9px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  
+  .spec-friendship-box .spec-row-label,
+  .spec-luck-box .spec-row-label {
+    align-self: flex-start;
+  }
+  
+  .spec-friendship-value {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  
+  .spec-friendship-orb {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.7rem;
+    font-weight: 900;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
+  }
+  
+  .spec-friendship-orb.f-attr-火 { background: #dc2626; color: #fff; }
+  .spec-friendship-orb.f-attr-水 { background: #2563eb; color: #fff; }
+  .spec-friendship-orb.f-attr-木 { background: #16a34a; color: #fff; }
+  .spec-friendship-orb.f-attr-光 { background: #eab308; color: #1a1300; }
+  .spec-friendship-orb.f-attr-闇 { background: #9333ea; color: #fff; }
+  .spec-friendship-orb.f-attr-無 { background: #64748b; color: #f8fafc; }
+  .spec-friendship-orb.f-attr-全 {
+    background: linear-gradient(135deg, #ef4444, #3b82f6, #22c55e);
+    color: #fff;
+  }
+  
+  .spec-friendship-name {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #f8fafc;
+    line-height: 1.35;
+    word-break: break-word;
+  }
+  
+  .spec-luck-box {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 10px;
+  }
+  
+  .spec-luck-value {
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #e2e8f0;
+  }
+  
+  @media screen and (max-width: 640px) {
+    .char-modal.char-modal-spec-ready .char-modal-body {
+      padding: 14px;
+    }
+    .char-modal-hero {
+      padding: 14px;
+    }
+    .char-emblem {
+      width: 44px;
+      height: 44px;
+      border-radius: 11px;
+    }
+    .char-emblem-kanji {
+      font-size: 1.15rem;
+    }
+    .spec-card-row {
+      grid-template-columns: 1fr;
+      gap: 6px;
+    }
+    .spec-card-row .spec-row-label {
+      justify-self: start;
+    }
+    .spec-bottom-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* =========================================================
+   キャラ詳細モーダル：アビリティ／ゲージ見出しの視認性改善
+   ========================================================= */
+.spec-card {
+  gap: 12px;
+}
+
+/* 横並びをやめて「見出し（上）→ ピル一覧（下）」に変更 */
+.spec-card-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+}
+
+/* アビリティ／ゲージ／コネクト間の区切り線をハッキリさせる */
+.spec-card-row + .spec-card-row {
+  padding-top: 12px;
+  border-top: 1px solid #2b384f;
+}
+
+/* 見出しラベルをピルと別物（枠なし＋左カラーバー）にする */
+.spec-card-row > .spec-row-label {
+  align-self: flex-start;
+  background: transparent;
+  border: none;
+  border-left: 3px solid #64748b;
+  border-radius: 0;
+  padding: 1px 0 1px 8px;
+  font-size: 0.74rem;
+  letter-spacing: 0.5px;
+  line-height: 1.2;
+}
+
+.spec-card-row > .spec-row-label.is-abi {
+  border-left-color: #38bdf8;
+  color: #93c5fd;
+}
+
+.spec-card-row > .spec-row-label.is-gauge {
+  border-left-color: #4ade80;
+  color: #86efac;
+}
+
+.spec-card-row > .spec-row-label.is-connect {
+  border-left-color: #a78bfa;
+  color: #ddd6fe;
+}
+
+.spec-card-row > .spec-row-label.is-shot {
+  border-left-color: #fbbf24;
+  color: #fde68a;
+}
+
+.spec-card-row > .spec-row-label.is-assist {
+  border-left-color: #f472b6;
+  color: #fbcfe8;
+}
+
+/* 戦型フィルタのアクティブカラー */
+.char-battle-btn.is-balance.active {
+  background-color: #eab308;
+  border-color: #facc15;
+  color: #000;
+}
+.char-battle-btn.is-power.active {
+  background-color: #ef4444;
+  border-color: #f87171;
+  color: #fff;
+}
+.char-battle-btn.is-speed.active {
+  background-color: #38bdf8;
+  border-color: #7dd3fc;
+  color: #000;
+}
+.char-battle-btn.is-blast.active {
+  background-color: #a855f7;
+  border-color: #c084fc;
+  color: #fff;
+}
+
+/* ガチャ・種族ドロップダウン並列配置 */
+.char-dropdown-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex: 1;
+}
+
+.char-dropdown-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.char-dropdown-wrap .dropdown-menu {
+  left: 0;
+  top: 100%;
+}
+/* 獣神化・改：白〜銀メタリック＋青白い光彩（モンスト準拠） */
+.char-form-filter-btn.is-kai.active {
+  background: linear-gradient(135deg, #ffffff 0%, #e0f2fe 48%, #cbd5e1 100%);
+  border-color: #f8fafc;
+  color: #0f172a;
+  box-shadow: 0 0 10px rgba(147, 197, 253, 0.55);
+}
+
+.char-form-badge.form-kai {
+  background: linear-gradient(
+    135deg,
+    rgba(248, 250, 252, 0.26) 0%,
+    rgba(191, 219, 254, 0.2) 50%,
+    rgba(148, 163, 184, 0.24) 100%
+  );
+  border: 1px solid rgba(226, 232, 240, 0.78);
+  color: #f8fafc;
+  text-shadow: 0 0 6px rgba(147, 197, 253, 0.55);
+  box-shadow: 0 0 8px rgba(147, 197, 253, 0.24);
+}
+
+/* 獣神化・改：白浮きを抑えた落ち着いたシルバー */
+.char-form-badge.form-kai {
+  background: linear-gradient(
+    135deg,
+    rgba(203, 213, 225, 0.16) 0%,
+    rgba(147, 197, 253, 0.12) 50%,
+    rgba(100, 116, 139, 0.18) 100%
+  );
+  border: 1px solid rgba(203, 213, 225, 0.48);
+  color: #e2e8f0;
+  text-shadow: 0 0 4px rgba(147, 197, 253, 0.35);
+  box-shadow: none;
+}
+
+/* 真獣神化：改より一段華やかなゴールド×クリムゾン＋光彩 */
+.char-form-badge.form-shin {
+  background: linear-gradient(
+    135deg,
+    rgba(251, 191, 36, 0.34) 0%,
+    rgba(239, 68, 68, 0.34) 55%,
+    rgba(192, 38, 211, 0.34) 100%
+  );
+  border: 1px solid rgba(253, 224, 71, 0.8);
+  color: #fef08a;
+  text-shadow: 0 0 6px rgba(251, 191, 36, 0.5);
+  box-shadow: 0 0 9px rgba(245, 158, 11, 0.28);
+}
+
+/* 形態フィルタボタン：パターンB（バッジ）と統一 */
+.char-form-filter-btn.is-shin.active {
+  background: linear-gradient(
+    135deg,
+    rgba(251, 191, 36, 0.42) 0%,
+    rgba(239, 68, 68, 0.42) 55%,
+    rgba(192, 38, 211, 0.42) 100%
+  );
+  border-color: #fde047;
+  color: #fef08a;
+  text-shadow: 0 0 6px rgba(251, 191, 36, 0.55);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.32);
+}
+
+.char-form-filter-btn.is-kai.active {
+  background: linear-gradient(
+    135deg,
+    rgba(203, 213, 225, 0.28) 0%,
+    rgba(147, 197, 253, 0.22) 50%,
+    rgba(100, 116, 139, 0.3) 100%
+  );
+  border-color: rgba(226, 232, 240, 0.72);
+  color: #f8fafc;
+  text-shadow: 0 0 5px rgba(147, 197, 253, 0.45);
+  box-shadow: 0 0 8px rgba(147, 197, 253, 0.2);
+}
+
+.char-form-filter-btn.is-jushin.active {
+  background: rgba(234, 88, 12, 0.32);
+  border-color: rgba(251, 146, 60, 0.75);
+  color: #fed7aa;
+  box-shadow: 0 0 8px rgba(234, 88, 12, 0.2);
+}

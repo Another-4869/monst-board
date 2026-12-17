@@ -1,4 +1,4 @@
-// キャラタブ（所持一覧・キャラ詳細モーダル）
+// キャラタブ（所持一覧・性能絞り込み・キャラ詳細モーダル）
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { parseFormationQuests, detectFallbackAttr } from './FormationTab';
@@ -6,6 +6,17 @@ import {
   matchesMultiSearch,
   hasEffectiveSearchQuery,
 } from '../utils/searchHelper';
+import {
+  GIMMICK_FILTERS,
+  HIT_TYPE_OPTIONS,
+  BATTLE_TYPE_OPTIONS,
+  FORM_FILTER_OPTIONS,
+  buildSpecColMap,
+  parseCharaSpecFromRow,
+  matchesSelectedGimmicks,
+  matchesBattleType,
+  getLuckSkillIcon,
+} from '../utils/charaSpecHelper';
 import FilterAccordion from './FilterAccordion';
 
 const CUSTOM_GACHA_ORDER = [
@@ -24,6 +35,8 @@ const CUSTOM_GACHA_ORDER = [
   'コラボ',
   '(空白)',
 ];
+
+const UNREGISTERED_RACE_LABEL = '(未登録)';
 
 function normalizeName(str) {
   return String(str || '')
@@ -84,11 +97,14 @@ export function parseCharacterRows(data) {
     return { characters: [], accountColumns: [] };
   }
 
-  const headers = data[0] || [];
+  const headers = (data[0] || []).map((h) =>
+    h !== null && h !== undefined ? String(h).trim() : ''
+  );
   const bikoIndex = headers.indexOf('備考');
   const shojiIndex = headers.indexOf('所持数');
   const checkStartCol = bikoIndex !== -1 ? bikoIndex + 1 : 7;
   const checkEndCol = shojiIndex !== -1 ? shojiIndex - 1 : headers.length - 2;
+  const specColMap = buildSpecColMap(headers, shojiIndex);
 
   const accountColumns = [];
   for (let i = checkStartCol; i <= checkEndCol; i++) {
@@ -114,6 +130,9 @@ export function parseCharacterRows(data) {
       if (isOwned) ownedAccounts.push(accName);
     }
 
+    const spec = parseCharaSpecFromRow(row, specColMap);
+    const raceType = spec.race || UNREGISTERED_RACE_LABEL;
+
     characters.push({
       rIdx,
       no: row[0],
@@ -121,15 +140,58 @@ export function parseCharacterRows(data) {
       name: charName,
       gachaType,
       gacha: row[5] ? row[5].toString().trim() : '-',
+      raceType,
       rawNote,
       note: rawNote || '-',
       ownedCount: ownedAccounts.length,
       ownedAccounts,
       accountStates,
+      spec,
     });
   }
 
   return { characters, accountColumns };
+}
+
+// アビリティピル一覧レンダラ
+function AbilityPillList({ tokens }) {
+  if (!tokens || tokens.length === 0) return null;
+  return (
+    <div className="spec-ability-pills">
+      {tokens.map((tok, idx) => (
+        <span
+          key={`${tok.raw}-${idx}`}
+          className={`spec-ability-pill cat-${tok.category} ${
+            tok.isSuper ? 'is-super' : ''
+          }`}
+          title={tok.isConverted ? `略称: ${tok.raw}` : undefined}
+        >
+          {tok.display}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// 友情コンボ1枠カード
+function FriendshipItem({ label, item, isSub = false }) {
+  if (!item || !item.name) return null;
+  const attrClass = item.attr ? `f-attr-${item.attr}` : 'f-attr-無';
+  return (
+    <div className={`spec-friendship-box ${isSub ? 'is-sub' : ''}`}>
+      <span className={`spec-row-label ${isSub ? 'is-sub' : 'is-main'}`}>
+        {label}
+      </span>
+      <div className="spec-friendship-value">
+        {item.attr && (
+          <span className={`spec-friendship-orb ${attrClass}`}>
+            {item.attr}
+          </span>
+        )}
+        <span className="spec-friendship-name">{item.name}</span>
+      </div>
+    </div>
+  );
 }
 
 // キャラ詳細モーダル（キャラタブ＆全ページ検索モーダルの両方で使用）
@@ -190,11 +252,28 @@ export function CharacterDetailModal({
       };
     });
 
+    // 同名キャラ（例：オリジナル vs コラボ）の誤爆防止用アカウント照合
+    const knownAccountSet = new Set(
+      (character.accountStates || []).map((a) => normalizeName(a.name))
+    );
+    const ownedAccountSet = new Set(
+      (character.ownedAccounts || []).map((acc) => normalizeName(acc))
+    );
+
     const usedQuests = [];
     activeParsedFormations.forEach((q) => {
-      const matchedSlots = q.slots.filter((s) =>
-        isSameCharForFormation(s.charName, character.name)
-      );
+      const matchedSlots = q.slots.filter((s) => {
+        if (!isSameCharForFormation(s.charName, character.name)) return false;
+        const slotAcc = normalizeName(s.account);
+        if (
+          slotAcc &&
+          knownAccountSet.has(slotAcc) &&
+          !ownedAccountSet.has(slotAcc)
+        ) {
+          return false;
+        }
+        return true;
+      });
       if (matchedSlots.length > 0) {
         usedQuests.push({
           id: q.id,
@@ -214,6 +293,7 @@ export function CharacterDetailModal({
 
     return {
       ...character,
+      spec: character.spec || { hasSpec: false },
       hasWakuRow: Boolean(fruitsMap),
       ownedFruitEntries,
       usedQuests,
@@ -223,48 +303,203 @@ export function CharacterDetailModal({
 
   if (!detail) return null;
 
+  const { spec } = detail;
+  const hitTypeClass =
+    spec.hitType === '反射'
+      ? 'is-reflect'
+      : spec.hitType === '貫通'
+      ? 'is-pierce'
+      : '';
+
   return (
     <div className="char-modal-overlay" onClick={onClose}>
-      <div className="char-modal" onClick={(e) => e.stopPropagation()}>
-        <div className="char-modal-header">
-          <div className="char-modal-title-group">
-            <span className="char-no">No.{detail.no}</span>
-            <span className={`attr attr-${detail.attr}`}>{detail.attr}</span>
-            <h3 className="char-modal-title">{detail.name}</h3>
-          </div>
-          <button
-            type="button"
-            className="sch-modal-close-x"
-            onClick={onClose}
-            aria-label="閉じる"
-          >
-            ✕
-          </button>
-        </div>
+      <div
+        className={`char-modal char-modal-spec-ready char-modal-theme-${detail.attr}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* 属性カラー ヒーローヘッダー（画像なし特化デザイン） */}
+        <div className={`char-modal-hero hero-attr-${detail.attr}`}>
+          <div className="char-modal-hero-top">
+            <div className="char-modal-hero-left">
+              <div className={`char-emblem emblem-${detail.attr}`}>
+                <span className="char-emblem-kanji">{detail.attr}</span>
+                {spec.hitType && (
+                  <span className={`char-emblem-hit ${hitTypeClass}`}>
+                    {spec.hitType}
+                  </span>
+                )}
+              </div>
 
-        <div className="char-modal-meta-bar">
-          <div className="char-modal-meta-tags">
+              <div className="char-modal-hero-titles">
+                <div className="char-modal-hero-sub">
+                  <span className="char-hero-no">No.{detail.no}</span>
+                  {spec.form && (
+                    <span className={`char-form-badge form-${spec.formKey}`}>
+                      {spec.form}
+                    </span>
+                  )}
+                  <span className="char-hero-owned">
+                    所持 <strong>{detail.ownedCount}</strong> 体
+                  </span>
+                </div>
+                <h3 className="char-modal-title">{detail.name}</h3>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="sch-modal-close-x"
+              onClick={onClose}
+              aria-label="閉じる"
+            >
+              ✕
+            </button>
+          </div>
+
+          {/* 撃種・戦型・種族 ＆ メタチップ */}
+          <div className="char-modal-chip-strip">
+            {spec.hitType && (
+              <span className={`spec-type-chip ${hitTypeClass}`}>
+                {spec.hitType}
+              </span>
+            )}
+            {spec.battleType && (
+              <span className="spec-type-chip is-battle">{spec.battleType}</span>
+            )}
+            {spec.race && (
+              <span className="spec-type-chip is-race">{spec.race}</span>
+            )}
             <span className="char-meta-pill">ガチャ: {detail.gacha}</span>
             {detail.note !== '-' && (
               <span className="char-meta-pill">備考: {detail.note}</span>
             )}
-            <span className="char-meta-pill is-owned">
-              所持 {detail.ownedCount} 体
-            </span>
           </div>
-
-          <a
-            href={detail.performanceSearchUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="char-perf-search-btn"
-          >
-            🔎 性能を検索（GameWith / モンスト攻略） ↗
-          </a>
         </div>
 
         <div className="char-modal-body">
-          {/* 1. わくわくの実 厳選状況 */}
+          {/* 1. キャラクター性能（Y〜AJ列） */}
+          <div className="char-modal-section">
+            <div className="char-modal-section-head">
+              <h4 className="char-modal-section-title">⚡ キャラクター性能</h4>
+              <a
+                href={detail.performanceSearchUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="char-perf-mini-link"
+              >
+                🔎 GameWithで詳細を見る ↗
+              </a>
+            </div>
+
+            {!spec.hasSpec ? (
+              <div className="char-modal-empty">
+                性能データは未登録です（キャラシートのY〜AJ列に登録するとここに表示されます）
+              </div>
+            ) : (
+              <div className="spec-panel">
+                {/* アビリティ / ゲージ / コネクト */}
+                {(spec.abilities.length > 0 ||
+                  spec.gauges.length > 0 ||
+                  spec.connect.skills.length > 0 ||
+                  spec.connect.condition) && (
+                  <div className="spec-card">
+                    {spec.abilities.length > 0 && (
+                      <div className="spec-card-row">
+                        <span className="spec-row-label is-abi">アビリティ</span>
+                        <AbilityPillList tokens={spec.abilities} />
+                      </div>
+                    )}
+
+                    {spec.gauges.length > 0 && (
+                      <div className="spec-card-row">
+                        <span className="spec-row-label is-gauge">ゲージ</span>
+                        <AbilityPillList tokens={spec.gauges} />
+                      </div>
+                    )}
+
+                    {(spec.connect.skills.length > 0 ||
+                      spec.connect.condition) && (
+                      <div className="spec-card-row is-connect-row">
+                        <span className="spec-row-label is-connect">
+                          コネクト
+                        </span>
+                        <div className="spec-connect-body">
+                          <AbilityPillList tokens={spec.connect.skills} />
+                          {spec.connect.condition && (
+                            <div className="spec-connect-cond">
+                              <span className="spec-cond-tag">条件</span>
+                              <span>{spec.connect.condition}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* 真獣神化専用：ショットスキル / アシストスキル */}
+                {(spec.shotSkill || spec.assistSkill) && (
+                  <div className="spec-card is-shin-card">
+                    {spec.shotSkill && (
+                      <div className="spec-card-row">
+                        <span className="spec-row-label is-shot">ショット</span>
+                        <div className="spec-skill-text">{spec.shotSkill}</div>
+                      </div>
+                    )}
+                    {spec.assistSkill && (
+                      <div className="spec-card-row">
+                        <span className="spec-row-label is-assist">
+                          アシスト
+                        </span>
+                        <div className="spec-skill-text">
+                          {spec.assistSkill}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ストライクショット */}
+                {spec.ss && (spec.ss.desc || spec.ss.turn) && (
+                  <div className="spec-card is-ss-card">
+                    <div className="spec-ss-head">
+                      <span className="spec-row-label is-ss">SS</span>
+                      {spec.ss.turn && (
+                        <span className="spec-ss-turn-badge">
+                          ⏱ {spec.ss.turn}
+                        </span>
+                      )}
+                    </div>
+                    <div className="spec-ss-desc">{spec.ss.desc}</div>
+                  </div>
+                )}
+
+                {/* 友情コンボ ＆ ラックスキル */}
+                {(spec.friendship.name ||
+                  spec.subFriendship.name ||
+                  spec.luckSkill) && (
+                  <div className="spec-bottom-grid">
+                    <FriendshipItem label="友情" item={spec.friendship} />
+                    <FriendshipItem
+                      label="サブ"
+                      item={spec.subFriendship}
+                      isSub
+                    />
+                    {spec.luckSkill && (
+                      <div className="spec-luck-box">
+                        <span className="spec-row-label is-luck">ラック</span>
+                        <span className="spec-luck-value">
+                          {getLuckSkillIcon(spec.luckSkill)} {spec.luckSkill}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 2. わくわくの実 厳選状況 */}
           <div className="char-modal-section">
             <h4 className="char-modal-section-title">
               🍎 わくわくの実 厳選状況（所持アカウント別）
@@ -298,7 +533,7 @@ export function CharacterDetailModal({
             )}
           </div>
 
-          {/* 2. 使用中の編成（編成シート逆引き） */}
+          {/* 3. 使用中の編成（編成シート逆引き） */}
           <div className="char-modal-section">
             <h4 className="char-modal-section-title">
               ⚔️ 使用中の編成（{detail.usedQuests.length} 件）
@@ -404,20 +639,41 @@ export default function CharacterTab({
     });
   }, [allCharacters]);
 
+  const raceOptions = useMemo(() => {
+    const uniqueRaces = new Set();
+    allCharacters.forEach((c) => uniqueRaces.add(c.raceType));
+    return Array.from(uniqueRaces).sort((a, b) => {
+      if (a === UNREGISTERED_RACE_LABEL) return 1;
+      if (b === UNREGISTERED_RACE_LABEL) return -1;
+      return a.localeCompare(b, 'ja');
+    });
+  }, [allCharacters]);
+
   const [searchTerm, setSearchTerm] = useState('');
   const [filterAttr, setFilterAttr] = useState('すべて');
+  const [filterHitType, setFilterHitType] = useState('すべて');
+  const [filterBattleType, setFilterBattleType] = useState('すべて');
+  const [filterForm, setFilterForm] = useState('すべて');
+  const [filterGimmicks, setFilterGimmicks] = useState([]);
   const [filterAccounts, setFilterAccounts] = useState([]);
   const [selectedGachas, setSelectedGachas] = useState(() => gachaOptions);
+  const [selectedRaces, setSelectedRaces] = useState(() => raceOptions);
   const [isGachaMenuOpen, setIsGachaMenuOpen] = useState(false);
+  const [isRaceMenuOpen, setIsRaceMenuOpen] = useState(false);
   const [isTwoCol, setIsTwoCol] = useState(true);
   const [selectedChar, setSelectedChar] = useState(null);
 
   const gachaDropdownRef = useRef(null);
+  const raceDropdownRef = useRef(null);
   const lastAppliedNonceRef = useRef(null);
 
   useEffect(() => {
     setSelectedGachas(gachaOptions);
   }, [gachaOptions]);
+
+  useEffect(() => {
+    setSelectedRaces(raceOptions);
+  }, [raceOptions]);
 
   // 全ページ検索からの検索語引き継ぎ
   useEffect(() => {
@@ -426,24 +682,41 @@ export default function CharacterTab({
     lastAppliedNonceRef.current = initialSearch.nonce;
     setSearchTerm(initialSearch.query);
     setFilterAttr('すべて');
+    setFilterHitType('すべて');
+    setFilterBattleType('すべて');
+    setFilterForm('すべて');
+    setFilterGimmicks([]);
     setFilterAccounts([]);
     setSelectedGachas(gachaOptions);
+    setSelectedRaces(raceOptions);
     setIsGachaMenuOpen(false);
-  }, [initialSearch, gachaOptions]);
+    setIsRaceMenuOpen(false);
+  }, [initialSearch, gachaOptions, raceOptions]);
 
-  // ESCキー・外側クリックでガチャドロップダウンを閉じる
+  // ESCキー・外側クリックでガチャ／種族ドロップダウンを閉じる
   useEffect(() => {
-    if (!isGachaMenuOpen) return;
+    if (!isGachaMenuOpen && !isRaceMenuOpen) return;
     const handleClickOutside = (e) => {
       if (
+        isGachaMenuOpen &&
         gachaDropdownRef.current &&
         !gachaDropdownRef.current.contains(e.target)
       ) {
         setIsGachaMenuOpen(false);
       }
+      if (
+        isRaceMenuOpen &&
+        raceDropdownRef.current &&
+        !raceDropdownRef.current.contains(e.target)
+      ) {
+        setIsRaceMenuOpen(false);
+      }
     };
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape') setIsGachaMenuOpen(false);
+      if (e.key === 'Escape') {
+        setIsGachaMenuOpen(false);
+        setIsRaceMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     window.addEventListener('keydown', handleKeyDown);
@@ -451,7 +724,7 @@ export default function CharacterTab({
       document.removeEventListener('mousedown', handleClickOutside);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isGachaMenuOpen]);
+  }, [isGachaMenuOpen, isRaceMenuOpen]);
 
   // 実シート＆編成シートを事前構築（モーダル表示を高速化）
   const wakuLookup = useMemo(() => buildWakuLookup(wakuData), [wakuData]);
@@ -469,23 +742,48 @@ export default function CharacterTab({
     setSelectedChar(char);
   };
 
+  const toggleGimmick = (gimmickId) => {
+    setFilterGimmicks((prev) =>
+      prev.includes(gimmickId)
+        ? prev.filter((id) => id !== gimmickId)
+        : [...prev, gimmickId]
+    );
+  };
+
   if (!data) return <div>キャラシートが見つかりません。</div>;
 
   const hasSearch = hasEffectiveSearchQuery(searchTerm);
   const totalCharCount = allCharacters.length;
 
   const visibleCharacters = allCharacters.filter((char) => {
+    const spec = char.spec || { hasSpec: false, searchText: '' };
+
     if (
       hasSearch &&
       !matchesMultiSearch(
-        `${char.no || ''} ${char.name} ${char.rawNote} ${char.gachaType}`,
+        `${char.no || ''} ${char.name} ${char.rawNote} ${char.gachaType} ${
+          spec.searchText || ''
+        }`,
         searchTerm
       )
     ) {
       return false;
     }
     if (filterAttr !== 'すべて' && char.attr !== filterAttr) return false;
+    if (filterHitType !== 'すべて' && spec.hitType !== filterHitType) {
+      return false;
+    }
+    if (!matchesBattleType(spec, filterBattleType)) return false;
+    if (filterForm !== 'すべて') {
+      if (filterForm === '性能登録済') {
+        if (!spec.hasSpec) return false;
+      } else if (spec.form !== filterForm) {
+        return false;
+      }
+    }
+    if (!matchesSelectedGimmicks(spec, filterGimmicks)) return false;
     if (!selectedGachas.includes(char.gachaType)) return false;
+    if (!selectedRaces.includes(char.raceType)) return false;
     if (filterAccounts.length > 0) {
       const hasAll = filterAccounts.every((cIdx) => {
         const st = char.accountStates.find((a) => a.index === cIdx);
@@ -499,7 +797,14 @@ export default function CharacterTab({
   const activeFilterCount =
     (hasSearch ? 1 : 0) +
     (filterAttr !== 'すべて' ? 1 : 0) +
+    (filterHitType !== 'すべて' ? 1 : 0) +
+    (filterBattleType !== 'すべて' ? 1 : 0) +
+    (filterForm !== 'すべて' ? 1 : 0) +
+    (filterGimmicks.length > 0 ? 1 : 0) +
     (gachaOptions.length > 0 && selectedGachas.length !== gachaOptions.length
+      ? 1
+      : 0) +
+    (raceOptions.length > 0 && selectedRaces.length !== raceOptions.length
       ? 1
       : 0) +
     (filterAccounts.length > 0 ? 1 : 0);
@@ -507,9 +812,15 @@ export default function CharacterTab({
   const handleResetFilters = () => {
     setSearchTerm('');
     setFilterAttr('すべて');
+    setFilterHitType('すべて');
+    setFilterBattleType('すべて');
+    setFilterForm('すべて');
+    setFilterGimmicks([]);
     setSelectedGachas(gachaOptions);
+    setSelectedRaces(raceOptions);
     setFilterAccounts([]);
     setIsGachaMenuOpen(false);
+    setIsRaceMenuOpen(false);
   };
 
   return (
@@ -526,7 +837,7 @@ export default function CharacterTab({
             type="text"
             className="search-input"
             style={{ marginBottom: 0 }}
-            placeholder="キャラ名・図鑑No.・備考で検索（,区切りで複数）..."
+            placeholder="キャラ名・アビ（正式名/略称）・種族・友情・SSで検索（,区切りで複数）..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -555,52 +866,206 @@ export default function CharacterTab({
           </div>
         </div>
 
-        <div
-          className="filter-row"
-          style={{ position: 'relative', alignItems: 'center' }}
-          ref={gachaDropdownRef}
-        >
-          <span className="filter-label" style={{ marginTop: 0 }}>
-            ガチャ:
-          </span>
-          <button
-            className="dropdown-toggle-btn"
-            onClick={() => setIsGachaMenuOpen(!isGachaMenuOpen)}
-          >
-            選択中のガチャ: {selectedGachas.length} / {gachaOptions.length} ▼
-          </button>
-          <span className="char-result-count">
-            表示中: <strong>{visibleCharacters.length}</strong> / {totalCharCount} 体
-            <span className="char-tap-hint">（カードタップで厳選詳細）</span>
-          </span>
-          {isGachaMenuOpen && (
-            <div className="dropdown-menu">
-              <div className="dropdown-actions">
-                <button onClick={() => setSelectedGachas(gachaOptions)}>
-                  すべて選択
+        {/* 撃種 ＆ 戦型フィルタ（同じ行） */}
+        <div className="filter-row">
+          <span className="filter-label">撃種・戦型:</span>
+          <div className="char-spec-filter-group">
+            <div className="attr-filters">
+              {HIT_TYPE_OPTIONS.map((ht) => (
+                <button
+                  key={ht}
+                  className={`attr-btn char-hit-btn ${
+                    ht === '反射'
+                      ? 'is-reflect'
+                      : ht === '貫通'
+                      ? 'is-pierce'
+                      : ''
+                  } ${filterHitType === ht ? 'active' : ''}`}
+                  onClick={() => setFilterHitType(ht)}
+                >
+                  {ht}
                 </button>
-                <button onClick={() => setSelectedGachas([])}>クリア</button>
-              </div>
-              <div className="dropdown-list">
-                {gachaOptions.map((gacha) => (
-                  <label key={gacha} className="dropdown-item">
-                    <input
-                      type="checkbox"
-                      checked={selectedGachas.includes(gacha)}
-                      onChange={() => {
-                        if (selectedGachas.includes(gacha))
-                          setSelectedGachas(
-                            selectedGachas.filter((g) => g !== gacha)
-                          );
-                        else setSelectedGachas([...selectedGachas, gacha]);
-                      }}
-                    />
-                    {gacha}
-                  </label>
-                ))}
-              </div>
+              ))}
             </div>
-          )}
+            <span className="char-filter-divider" aria-hidden="true" />
+            <div className="attr-filters">
+              {BATTLE_TYPE_OPTIONS.map((bt) => (
+                <button
+                  key={bt}
+                  className={`attr-btn char-battle-btn ${
+                    bt === 'バランス'
+                      ? 'is-balance'
+                      : bt === 'パワー'
+                      ? 'is-power'
+                      : bt === 'スピード'
+                      ? 'is-speed'
+                      : bt === '砲撃'
+                      ? 'is-blast'
+                      : ''
+                  } ${filterBattleType === bt ? 'active' : ''}`}
+                  onClick={() => setFilterBattleType(bt)}
+                >
+                  {bt}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* 進化形態フィルタ */}
+        <div className="filter-row">
+          <span className="filter-label">形態:</span>
+          <div className="attr-filters">
+            {FORM_FILTER_OPTIONS.map((fm) => (
+              <button
+                key={fm}
+                className={`attr-btn char-form-filter-btn ${
+                  fm === '真獣神化'
+                    ? 'is-shin'
+                    : fm === '獣神化・改'
+                    ? 'is-kai'
+                    : fm === '獣神化'
+                    ? 'is-jushin'
+                    : ''
+                } ${filterForm === fm ? 'active' : ''}`}
+                onClick={() => setFilterForm(fm)}
+              >
+                {fm}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 主要ギミック対応フィルタ（モンスト順・AND検索） */}
+        <div className="filter-row">
+          <div className="account-label-area">
+            <span
+              className="filter-label"
+              style={{ width: 'auto', marginTop: 0 }}
+            >
+              アビリティ:
+            </span>
+            {filterGimmicks.length > 0 && (
+              <div className="tiny-action-btns">
+                <button onClick={() => setFilterGimmicks([])}>クリア</button>
+              </div>
+            )}
+          </div>
+          <div className="char-gimmick-filters">
+            {GIMMICK_FILTERS.map((g) => {
+              const isActive = filterGimmicks.includes(g.id);
+              return (
+                <button
+                  key={g.id}
+                  type="button"
+                  className={`char-gimmick-btn ${isActive ? 'active' : ''}`}
+                  onClick={() => toggleGimmick(g.id)}
+                  title={`${g.fullName}対応キャラで絞り込み`}
+                >
+                  {g.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ガチャ ＆ 種族ドロップダウン */}
+        <div className="filter-row" style={{ alignItems: 'center' }}>
+          <span className="filter-label" style={{ marginTop: 0 }}>
+            ガチャ・種族:
+          </span>
+          <div className="char-dropdown-group">
+            {/* ガチャ選択 */}
+            <div className="char-dropdown-wrap" ref={gachaDropdownRef}>
+              <button
+                type="button"
+                className="dropdown-toggle-btn"
+                onClick={() => {
+                  setIsGachaMenuOpen((prev) => !prev);
+                  setIsRaceMenuOpen(false);
+                }}
+              >
+                選択中のガチャ: {selectedGachas.length} / {gachaOptions.length}{' '}
+                ▼
+              </button>
+              {isGachaMenuOpen && (
+                <div className="dropdown-menu">
+                  <div className="dropdown-actions">
+                    <button onClick={() => setSelectedGachas(gachaOptions)}>
+                      すべて選択
+                    </button>
+                    <button onClick={() => setSelectedGachas([])}>クリア</button>
+                  </div>
+                  <div className="dropdown-list">
+                    {gachaOptions.map((gacha) => (
+                      <label key={gacha} className="dropdown-item">
+                        <input
+                          type="checkbox"
+                          checked={selectedGachas.includes(gacha)}
+                          onChange={() => {
+                            if (selectedGachas.includes(gacha))
+                              setSelectedGachas(
+                                selectedGachas.filter((g) => g !== gacha)
+                              );
+                            else setSelectedGachas([...selectedGachas, gacha]);
+                          }}
+                        />
+                        {gacha}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* 種族選択 */}
+            <div className="char-dropdown-wrap" ref={raceDropdownRef}>
+              <button
+                type="button"
+                className="dropdown-toggle-btn"
+                onClick={() => {
+                  setIsRaceMenuOpen((prev) => !prev);
+                  setIsGachaMenuOpen(false);
+                }}
+              >
+                選択中の種族: {selectedRaces.length} / {raceOptions.length} ▼
+              </button>
+              {isRaceMenuOpen && (
+                <div className="dropdown-menu">
+                  <div className="dropdown-actions">
+                    <button onClick={() => setSelectedRaces(raceOptions)}>
+                      すべて選択
+                    </button>
+                    <button onClick={() => setSelectedRaces([])}>クリア</button>
+                  </div>
+                  <div className="dropdown-list">
+                    {raceOptions.map((race) => (
+                      <label key={race} className="dropdown-item">
+                        <input
+                          type="checkbox"
+                          checked={selectedRaces.includes(race)}
+                          onChange={() => {
+                            if (selectedRaces.includes(race))
+                              setSelectedRaces(
+                                selectedRaces.filter((r) => r !== race)
+                              );
+                            else setSelectedRaces([...selectedRaces, race]);
+                          }}
+                        />
+                        {race}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <span className="char-result-count">
+              表示中: <strong>{visibleCharacters.length}</strong> /{' '}
+              {totalCharCount} 体
+              <span className="char-tap-hint">（カードタップで性能・厳選）</span>
+            </span>
+          </div>
         </div>
 
         <div className="filter-row">
@@ -648,52 +1113,82 @@ export default function CharacterTab({
       <div
         className={`char-list char-grid ${isTwoCol ? 'two-col' : 'one-col'}`}
       >
-        {visibleCharacters.map((char) => (
-          <div
-            key={char.rIdx}
-            className="char-card char-card-clickable"
-            role="button"
-            tabIndex={0}
-            title="タップして厳選内容・編成を表示"
-            onClick={() => handleCardClick(char)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                setSelectedChar(char);
-              }
-            }}
-          >
-            <div className="char-card-header">
-              <div className="char-info">
-                <span className="char-no">No.{char.no}</span>
-                <span className={`attr attr-${char.attr}`}>{char.attr}</span>
-                <span className="char-name char-name-inline">
-                  {char.name}
-                  <span className="char-name-chevron">›</span>
-                </span>
-              </div>
-              <div className="char-count">
-                所持 <span className="count-number">{char.ownedCount}</span> 体
-              </div>
-            </div>
-            <div className="char-meta">
-              ガチャ: {char.gacha} | 備考: {char.note}
-            </div>
-
-            <div className="checkbox-group">
-              {char.accountStates.map((acc) => (
-                <div
-                  key={acc.index}
-                  className={`check-label read-only-badge ${
-                    acc.isOwned ? 'checked' : ''
-                  }`}
-                >
-                  {acc.name}
+        {visibleCharacters.map((char) => {
+          const spec = char.spec || { hasSpec: false };
+          return (
+            <div
+              key={char.rIdx}
+              className={`char-card char-card-clickable char-card-attr-${char.attr}`}
+              role="button"
+              tabIndex={0}
+              title="タップして性能・厳選内容・編成を表示"
+              onClick={() => handleCardClick(char)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setSelectedChar(char);
+                }
+              }}
+            >
+              <div className="char-card-header">
+                <div className="char-info">
+                  <span className="char-no">No.{char.no}</span>
+                  <span className={`attr attr-${char.attr}`}>{char.attr}</span>
+                  {spec.form && (
+                    <span
+                      className={`char-form-badge compact form-${spec.formKey}`}
+                    >
+                      {spec.form}
+                    </span>
+                  )}
+                  <span className="char-name char-name-inline">
+                    {char.name}
+                    <span className="char-name-chevron">›</span>
+                  </span>
                 </div>
-              ))}
+                <div className="char-count">
+                  所持 <span className="count-number">{char.ownedCount}</span> 体
+                </div>
+              </div>
+
+              <div className="char-meta">
+                <span>ガチャ: {char.gacha}</span>
+                {char.note !== '-' && <span> | 備考: {char.note}</span>}
+                {spec.hasSpec && (
+                  <span className="char-card-type-meta">
+                    {' | '}
+                    {[spec.hitType, spec.battleType, spec.race]
+                      .filter(Boolean)
+                      .join(' / ')}
+                  </span>
+                )}
+              </div>
+
+              {spec.hasSpec && spec.supportedGimmickLabels.length > 0 && (
+                <div className="char-card-gimmicks">
+                  {spec.supportedGimmickLabels.map((lbl) => (
+                    <span key={lbl} className="char-card-gimmick-chip">
+                      {lbl}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              <div className="checkbox-group">
+                {char.accountStates.map((acc) => (
+                  <div
+                    key={acc.index}
+                    className={`check-label read-only-badge ${
+                      acc.isOwned ? 'checked' : ''
+                    }`}
+                  >
+                    {acc.name}
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* キャラ詳細モーダル */}
