@@ -289,6 +289,7 @@ export function CharacterDetailModal({
           isVisible: q.isVisible,
           guardian: q.guardian || q.guardianBeast || q.shugoju || '',
           updatedAt: q.updatedAt || q.date || '',
+          guideLinks: Array.isArray(q.guideLinks) ? q.guideLinks : [],
           slots: annotatedSlots,
         });
       }
@@ -549,7 +550,7 @@ export function CharacterDetailModal({
             )}
           </div>
 
-          {/* 3. 使用中の編成（編成シート逆引き・パーティ全員表示） */}
+          {/* 3. 使用中の編成（編成シート逆引き・パーティ全員表示＋攻略リンク） */}
           <div className="char-modal-section">
             <h4 className="char-modal-section-title">
               ⚔️ 使用中の編成（{detail.usedQuests.length} 件）
@@ -640,6 +641,27 @@ export function CharacterDetailModal({
                         </div>
                       ))}
                     </div>
+
+                    {q.guideLinks && q.guideLinks.length > 0 && (
+                      <div className="quest-guide-links">
+                        {q.guideLinks.map((link, lIdx) => (
+                          <a
+                            key={`${link.url}-${lIdx}`}
+                            href={link.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`quest-guide-link-btn is-${link.type}`}
+                            title={link.url}
+                          >
+                            <span className="quest-guide-link-icon">
+                              {link.icon}
+                            </span>
+                            <span>{link.label}</span>
+                            <span className="quest-guide-link-ext">↗</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

@@ -41,9 +41,119 @@ export const detectFallbackAttr = (questName, slots) => {
   return 'default';
 };
 
+// URLからサービス種別・アイコン・デフォルト表記を判定
+function classifyGuideUrl(url) {
+  const lower = String(url || '').toLowerCase();
+  if (lower.includes('gamewith.jp')) {
+    return { type: 'gamewith', icon: '📖', defaultLabel: 'GameWith' };
+  }
+  if (lower.includes('youtube.com') || lower.includes('youtu.be')) {
+    return { type: 'youtube', icon: '▶️', defaultLabel: 'YouTube' };
+  }
+  if (lower.includes('x.com/') || lower.includes('twitter.com/')) {
+    return { type: 'x', icon: '𝕏', defaultLabel: 'X' };
+  }
+  if (lower.includes('game8.jp')) {
+    return { type: 'game8', icon: '📘', defaultLabel: 'Game8' };
+  }
+  if (lower.includes('appmedia.jp')) {
+    return { type: 'appmedia', icon: '📗', defaultLabel: 'AppMedia' };
+  }
+  return { type: 'other', icon: '🔗', defaultLabel: '攻略リンク' };
+}
+
+// L列（攻略情報）の生テキスト配列からリンク一覧を構築（詳細モーダルからも共通利用可）
+export function buildQuestGuideLinks(rawTexts) {
+  if (!Array.isArray(rawTexts) || rawTexts.length === 0) return [];
+
+  const seenUrls = new Set();
+  const parsed = [];
+
+  rawTexts.forEach((cellText) => {
+    const lines = String(cellText || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    lines.forEach((line) => {
+      const urls = line.match(/https?:\/\/[^\s\u3000）」】》]+/gi);
+      if (!urls || urls.length === 0) return;
+
+      if (urls.length === 1) {
+        const url = urls[0];
+        if (seenUrls.has(url)) return;
+        seenUrls.add(url);
+
+        const customLabel = line
+          .replace(url, '')
+          .replace(/^[\s\u3000:：\-|・]+|[\s\u3000:：\-|・]+$/g, '')
+          .trim();
+        const meta = classifyGuideUrl(url);
+        parsed.push({
+          url,
+          customLabel,
+          type: meta.type,
+          icon: meta.icon,
+          defaultLabel: meta.defaultLabel,
+        });
+      } else {
+        urls.forEach((url) => {
+          if (seenUrls.has(url)) return;
+          seenUrls.add(url);
+          const meta = classifyGuideUrl(url);
+          parsed.push({
+            url,
+            customLabel: '',
+            type: meta.type,
+            icon: meta.icon,
+            defaultLabel: meta.defaultLabel,
+          });
+        });
+      }
+    });
+  });
+
+  // 無記名で同じサービスが複数ある場合だけ連番（YouTube 1, YouTube 2 等）を付与
+  const defaultTotals = {};
+  parsed.forEach((item) => {
+    if (!item.customLabel) {
+      defaultTotals[item.defaultLabel] =
+        (defaultTotals[item.defaultLabel] || 0) + 1;
+    }
+  });
+
+  const defaultCounters = {};
+  return parsed.map((item) => {
+    let label = item.customLabel;
+    if (!label) {
+      if (defaultTotals[item.defaultLabel] > 1) {
+        defaultCounters[item.defaultLabel] =
+          (defaultCounters[item.defaultLabel] || 0) + 1;
+        label = `${item.defaultLabel} ${defaultCounters[item.defaultLabel]}`;
+      } else {
+        label = item.defaultLabel;
+      }
+    }
+    return {
+      url: item.url,
+      label,
+      type: item.type,
+      icon: item.icon,
+    };
+  });
+}
+
 // 編成シートをクエスト配列へ変換する共通パーサー（CharacterTab・全ページ検索からも利用）
 export function parseFormationQuests(data) {
   if (!data || data.length <= 1) return [];
+
+  const headers = (data[0] || []).map((h) =>
+    h !== null && h !== undefined ? String(h).trim() : ''
+  );
+  const guideHeaderIdx = headers.findIndex((h) =>
+    ['攻略情報', '攻略URL', '攻略リンク', '参考URL', 'URL'].includes(h)
+  );
+  const guideColIdx = guideHeaderIdx !== -1 ? guideHeaderIdx : 11; // L列: 攻略情報
 
   const quests = [];
   let currentCategory = '';
@@ -65,6 +175,10 @@ export function parseFormationQuests(data) {
     const guardian = row[8] ? row[8].toString().trim() : ''; // I列: 守護獣
     const updatedAt = formatFormationDate(row[9]); // J列: 更新日
     const note = row[10] ? row[10].toString().trim() : ''; // K列: 備考
+    const guideRaw =
+      row[guideColIdx] !== null && row[guideColIdx] !== undefined
+        ? row[guideColIdx].toString().trim()
+        : ''; // L列: 攻略情報
 
     if (
       !rawCat &&
@@ -76,7 +190,8 @@ export function parseFormationQuests(data) {
       !crest &&
       !guardian &&
       !updatedAt &&
-      !note
+      !note &&
+      !guideRaw
     ) {
       continue;
     }
@@ -113,6 +228,8 @@ export function parseFormationQuests(data) {
         guardian: guardian,
         updatedAt: updatedAt,
         notes: [],
+        _rawGuideTexts: [],
+        guideLinks: [],
         slots: [],
       };
       quests.push(currentQuestObj);
@@ -125,6 +242,7 @@ export function parseFormationQuests(data) {
       if (!currentQuestObj.updatedAt && updatedAt)
         currentQuestObj.updatedAt = updatedAt;
       if (note) currentQuestObj.notes.push(note);
+      if (guideRaw) currentQuestObj._rawGuideTexts.push(guideRaw);
 
       currentQuestObj.slots.push({
         slotLabel: slotLabel || `${currentQuestObj.slots.length + 1}`,
@@ -136,7 +254,13 @@ export function parseFormationQuests(data) {
     }
   }
 
-  return quests;
+  return quests.map((q) => {
+    const { _rawGuideTexts, ...rest } = q;
+    return {
+      ...rest,
+      guideLinks: buildQuestGuideLinks(_rawGuideTexts),
+    };
+  });
 }
 
 export default function FormationTab({
@@ -195,6 +319,7 @@ export default function FormationTab({
         q.guardian,
         ...q.slots.map((s) => `${s.charName} ${s.fruits} ${s.crest}`),
         ...q.notes,
+        ...q.guideLinks.map((l) => l.label),
       ].join(' ');
       if (!matchesMultiSearch(haystack, searchTerm)) return false;
     }
@@ -338,7 +463,11 @@ export default function FormationTab({
               style={!quest.isVisible ? { opacity: 0.6 } : {}}
               onClick={() => handleOpenQuestDetail(quest)}
               onKeyDown={(e) => {
-                if (isClickable && (e.key === 'Enter' || e.key === ' ')) {
+                if (
+                  isClickable &&
+                  e.target === e.currentTarget &&
+                  (e.key === 'Enter' || e.key === ' ')
+                ) {
                   e.preventDefault();
                   handleOpenQuestDetail(quest);
                 }
@@ -420,6 +549,28 @@ export default function FormationTab({
                       <div key={nIdx}>{line}</div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {quest.guideLinks && quest.guideLinks.length > 0 && (
+                <div
+                  className="quest-guide-links"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {quest.guideLinks.map((link, lIdx) => (
+                    <a
+                      key={`${link.url}-${lIdx}`}
+                      href={link.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`quest-guide-link-btn is-${link.type}`}
+                      title={link.url}
+                    >
+                      <span className="quest-guide-link-icon">{link.icon}</span>
+                      <span>{link.label}</span>
+                      <span className="quest-guide-link-ext">↗</span>
+                    </a>
+                  ))}
                 </div>
               )}
             </div>

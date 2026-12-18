@@ -10,6 +10,7 @@ import {
   normalizeCollectionRow,
   formatScheduleLuckBadge,
   buildGameWithQuestSearchUrl,
+  findDirectGameWithUrlFromFormations,
 } from './AdventTab';
 import FilterAccordion from './FilterAccordion';
 
@@ -162,7 +163,9 @@ export function CollectionDetailModal({ item, formations = [], onClose }) {
   if (!item) return null;
 
   const diffClass = getCollectionDiffClass(item.difficulty);
-  const searchUrl = buildGameWithQuestSearchUrl(item.name, item.difficulty);
+  const directGameWithUrl = findDirectGameWithUrlFromFormations(formations);
+  const searchUrl =
+    directGameWithUrl || buildGameWithQuestSearchUrl(item.name, item.difficulty);
   const modalLuckBadge = formatScheduleLuckBadge(
     item.unkyokuCount,
     item.maxCount,
@@ -207,7 +210,7 @@ export function CollectionDetailModal({ item, formations = [], onClose }) {
           </button>
         </div>
 
-        {/* メタ情報＆GameWith検索ボタン */}
+        {/* メタ情報＆GameWithリンクボタン */}
         <div className="char-modal-meta-bar">
           <div className="char-modal-meta-tags">
             {item.source && (
@@ -232,7 +235,9 @@ export function CollectionDetailModal({ item, formations = [], onClose }) {
             rel="noopener noreferrer"
             className="char-perf-search-btn"
           >
-            🔎 クエストを検索（GameWith / モンスト攻略） ↗
+            {directGameWithUrl
+              ? '📖 GameWith攻略記事を開く ↗'
+              : '🔎 クエストを検索（GameWith / モンスト攻略） ↗'}
           </a>
         </div>
 
@@ -388,6 +393,27 @@ export function CollectionDetailModal({ item, formations = [], onClose }) {
                               <div key={nIdx}>{line}</div>
                             ))}
                           </div>
+                        </div>
+                      )}
+
+                      {quest.guideLinks && quest.guideLinks.length > 0 && (
+                        <div className="quest-guide-links">
+                          {quest.guideLinks.map((link, lIdx) => (
+                            <a
+                              key={`${link.url}-${lIdx}`}
+                              href={link.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`quest-guide-link-btn is-${link.type}`}
+                              title={link.url}
+                            >
+                              <span className="quest-guide-link-icon">
+                                {link.icon}
+                              </span>
+                              <span>{link.label}</span>
+                              <span className="quest-guide-link-ext">↗</span>
+                            </a>
+                          ))}
                         </div>
                       )}
                     </div>

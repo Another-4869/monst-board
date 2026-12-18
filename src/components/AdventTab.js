@@ -65,6 +65,21 @@ export const buildGameWithQuestSearchUrl = (questName, difficulty = '') => {
   return `https://www.google.com/search?q=${encodeURIComponent(keywords)}`;
 };
 
+// 編成一覧の中から登録済みのGameWith直リンクを取得（表示中編成を優先）
+export const findDirectGameWithUrlFromFormations = (formations = []) => {
+  if (!Array.isArray(formations) || formations.length === 0) return '';
+  const ordered = [...formations].sort(
+    (a, b) => Number(Boolean(b.isVisible)) - Number(Boolean(a.isVisible))
+  );
+  for (let i = 0; i < ordered.length; i++) {
+    const links = ordered[i]?.guideLinks;
+    if (!Array.isArray(links)) continue;
+    const gw = links.find((l) => l.type === 'gamewith' && l.url);
+    if (gw) return gw.url;
+  }
+  return '';
+};
+
 // ラックセル値を 0〜99 の数値に正規化（旧チェックボックスの TRUE 互換付き）
 export const parseLuckNumber = (val) => {
   if (val === null || val === undefined || val === '') return 0;
@@ -503,7 +518,11 @@ export function QuestFormationModal({ questInfo, onClose }) {
     attr = '',
     formations = [],
   } = questInfo;
-  const gameWithSearchUrl = buildGameWithQuestSearchUrl(name, difficulty);
+
+  const directGameWithUrl = findDirectGameWithUrlFromFormations(formations);
+  const gameWithHref =
+    directGameWithUrl || buildGameWithQuestSearchUrl(name, difficulty);
+
   const modalLuckBadge = formatScheduleLuckBadge(
     unkyokuCount,
     maxCount,
@@ -559,12 +578,14 @@ export function QuestFormationModal({ questInfo, onClose }) {
           </div>
 
           <a
-            href={gameWithSearchUrl}
+            href={gameWithHref}
             target="_blank"
             rel="noopener noreferrer"
             className="char-perf-search-btn"
           >
-            🔎 クエストを検索（GameWith / モンスト攻略） ↗
+            {directGameWithUrl
+              ? '📖 GameWith攻略記事を開く ↗'
+              : '🔎 クエストを検索（GameWith / モンスト攻略） ↗'}
           </a>
         </div>
 
@@ -654,6 +675,27 @@ export function QuestFormationModal({ questInfo, onClose }) {
                               <div key={nIdx}>{line}</div>
                             ))}
                           </div>
+                        </div>
+                      )}
+
+                      {quest.guideLinks && quest.guideLinks.length > 0 && (
+                        <div className="quest-guide-links">
+                          {quest.guideLinks.map((link, lIdx) => (
+                            <a
+                              key={`${link.url}-${lIdx}`}
+                              href={link.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`quest-guide-link-btn is-${link.type}`}
+                              title={link.url}
+                            >
+                              <span className="quest-guide-link-icon">
+                                {link.icon}
+                              </span>
+                              <span>{link.label}</span>
+                              <span className="quest-guide-link-ext">↗</span>
+                            </a>
+                          ))}
                         </div>
                       )}
                     </div>
