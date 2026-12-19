@@ -9,7 +9,9 @@ import {
   matchesMultiSearch,
   hasEffectiveSearchQuery,
 } from '../utils/searchHelper';
+import { parseCharactersForSpecLookup } from '../utils/charaSpecHelper';
 import FilterAccordion from './FilterAccordion';
+import FormationDetailCard from './FormationDetailCard';
 
 const DIFFICULTIES = ['すべて', '滅絶', '黎絶', '轟絶', '爆絶'];
 const ZETSUKYU_DIFFS = ['滅絶', '黎絶', '轟絶', '爆絶'];
@@ -78,6 +80,19 @@ export const findDirectGameWithUrlFromFormations = (formations = []) => {
     if (gw) return gw.url;
   }
   return '';
+};
+
+// モーダル上部のGameWith直リンクと重複するURLを編成カード下部から除外
+export const filterModalCardGuideLinks = (
+  guideLinks = [],
+  directGameWithUrl = ''
+) => {
+  if (!Array.isArray(guideLinks) || guideLinks.length === 0) return [];
+  const normDirect = String(directGameWithUrl || '').trim().replace(/\/+$/, '');
+  if (!normDirect) return guideLinks;
+  return guideLinks.filter(
+    (link) => String(link?.url || '').trim().replace(/\/+$/, '') !== normDirect
+  );
 };
 
 // ラックセル値を 0〜99 の数値に正規化（旧チェックボックスの TRUE 互換付き）
@@ -494,7 +509,14 @@ export function getCurrentAdventDay(days, nowMs = Date.now()) {
 }
 
 // 降臨クエストの編成確認モーダル（ホーム画面・降臨タブ・編成タブ・全ページ検索共通）
-export function QuestFormationModal({ questInfo, onClose }) {
+export function QuestFormationModal({
+  questInfo,
+  characterData = null,
+  onClose,
+}) {
+  const [viewMode, setViewMode] = useState('list'); // 'list' | 'detail'
+  const [detailDensity, setDetailDensity] = useState('full'); // 'slim' | 'full'
+
   useEffect(() => {
     if (!questInfo) return;
     const onKeyDown = (e) => {
@@ -503,6 +525,12 @@ export function QuestFormationModal({ questInfo, onClose }) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [questInfo, onClose]);
+
+  const specCharacters = useMemo(
+    () =>
+      viewMode === 'detail' ? parseCharactersForSpecLookup(characterData) : [],
+    [viewMode, characterData]
+  );
 
   if (!questInfo) return null;
 
@@ -539,9 +567,17 @@ export function QuestFormationModal({ questInfo, onClose }) {
           .join(' / ')
       : '';
 
+  const isWideDetail = viewMode === 'detail' && formations.length > 0;
+  const hasVisibleFormation = formations.some((q) => q.isVisible);
+
   return (
     <div className="char-modal-overlay" onClick={onClose}>
-      <div className="char-modal advent-modal" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`char-modal advent-modal ${
+          isWideDetail ? 'is-detail-wide' : ''
+        }`}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="char-modal-header">
           <div className="char-modal-title-group">
             <span className={`advent-diff-badge ${getDifficultyClass(difficulty)}`}>
@@ -591,7 +627,67 @@ export function QuestFormationModal({ questInfo, onClose }) {
 
         <div className="char-modal-body">
           <div className="char-modal-section">
-            <h4 className="char-modal-section-title">⚔️ 登録済みの周回・攻略編成</h4>
+            <div className="fmd-section-head">
+              <h4 className="char-modal-section-title" style={{ margin: 0 }}>
+                ⚔️ 登録済みの周回・攻略編成
+              </h4>
+
+              {formations.length > 0 && (
+                <div className="fmd-mode-controls">
+                  <div
+                    className="cmp-seg-toggle"
+                    role="group"
+                    aria-label="表示切替"
+                  >
+                    <button
+                      type="button"
+                      className={`cmp-seg-btn ${
+                        viewMode === 'list' ? 'active' : ''
+                      }`}
+                      onClick={() => setViewMode('list')}
+                    >
+                      📋 リスト
+                    </button>
+                    <button
+                      type="button"
+                      className={`cmp-seg-btn ${
+                        viewMode === 'detail' ? 'active' : ''
+                      }`}
+                      onClick={() => setViewMode('detail')}
+                    >
+                      📊 詳細表示
+                    </button>
+                  </div>
+
+                  {viewMode === 'detail' && (
+                    <div
+                      className="cmp-seg-toggle"
+                      role="group"
+                      aria-label="詳細表示モード"
+                    >
+                      <button
+                        type="button"
+                        className={`cmp-seg-btn ${
+                          detailDensity === 'slim' ? 'active' : ''
+                        }`}
+                        onClick={() => setDetailDensity('slim')}
+                      >
+                        スリム
+                      </button>
+                      <button
+                        type="button"
+                        className={`cmp-seg-btn ${
+                          detailDensity === 'full' ? 'active' : ''
+                        }`}
+                        onClick={() => setDetailDensity('full')}
+                      >
+                        フル
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             {formations.length === 0 ? (
               <div className="char-modal-empty">
@@ -599,9 +695,31 @@ export function QuestFormationModal({ questInfo, onClose }) {
               </div>
             ) : (
               <div className="advent-modal-formations">
-                {formations.map((quest) => {
+                {formations.map((quest, fIdx) => {
                   const cardAttr =
                     quest.attr || detectFallbackAttr(quest.questName, quest.slots);
+                  const cardGuideLinks = filterModalCardGuideLinks(
+                    quest.guideLinks,
+                    directGameWithUrl
+                  );
+
+                  if (viewMode === 'detail') {
+                    return (
+                      <FormationDetailCard
+                        key={quest.id}
+                        quest={quest}
+                        cardAttr={cardAttr}
+                        guideLinks={cardGuideLinks}
+                        characters={specCharacters}
+                        density={detailDensity}
+                        collapsible={formations.length > 1}
+                        defaultExpanded={
+                          hasVisibleFormation ? quest.isVisible : fIdx === 0
+                        }
+                      />
+                    );
+                  }
+
                   return (
                     <div
                       key={quest.id}
@@ -678,9 +796,9 @@ export function QuestFormationModal({ questInfo, onClose }) {
                         </div>
                       )}
 
-                      {quest.guideLinks && quest.guideLinks.length > 0 && (
+                      {cardGuideLinks.length > 0 && (
                         <div className="quest-guide-links">
-                          {quest.guideLinks.map((link, lIdx) => (
+                          {cardGuideLinks.map((link, lIdx) => (
                             <a
                               key={`${link.url}-${lIdx}`}
                               href={link.url}
@@ -721,6 +839,7 @@ export default function AdventTab({
   collectionData,
   updatedAt,
   formationData,
+  characterData = null,
   initialSearch = null,
 }) {
   const [selectedDiff, setSelectedDiff] = useState('すべて');
@@ -1156,6 +1275,7 @@ export default function AdventTab({
       {/* 編成・攻略確認モーダル */}
       <QuestFormationModal
         questInfo={selectedQuestModal}
+        characterData={characterData}
         onClose={() => setSelectedQuestModal(null)}
       />
     </div>

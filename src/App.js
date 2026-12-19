@@ -1691,6 +1691,7 @@ export default function App() {
             collectionData={sheetData['降臨集め']}
             updatedAt={sheetData['_adventUpdatedAt']}
             formationData={sheetData['編成']}
+            characterData={sheetData['キャラ']}
             onJumpToFormation={() => handleSelectTab('編成')}
             initialSearch={getTabInitialSearch('降臨')}
           />
@@ -1700,6 +1701,7 @@ export default function App() {
           <AdventCollectionTab
             data={sheetData['降臨集め']}
             formationData={sheetData['編成']}
+            characterData={sheetData['キャラ']}
             onJumpToFormation={() => handleSelectTab('編成')}
             initialSearch={getTabInitialSearch('降臨運極状況')}
           />
@@ -1902,6 +1904,7 @@ export default function App() {
       {/* 共通：クエスト詳細＆編成確認モーダル（ホーム画面＆編成タブ＆全ページ検索） */}
       <QuestFormationModal
         questInfo={selectedHomeAdventQuest}
+        characterData={sheetData['キャラ']}
         onClose={() => setSelectedHomeAdventQuest(null)}
       />
 
@@ -1919,6 +1922,7 @@ export default function App() {
         formations={
           selectedGlobalCollection ? selectedGlobalCollection.formations : []
         }
+        characterData={sheetData['キャラ']}
         onClose={() => setSelectedGlobalCollection(null)}
       />
     </div>

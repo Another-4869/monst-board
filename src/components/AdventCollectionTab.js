@@ -11,8 +11,11 @@ import {
   formatScheduleLuckBadge,
   buildGameWithQuestSearchUrl,
   findDirectGameWithUrlFromFormations,
+  filterModalCardGuideLinks,
 } from './AdventTab';
+import { parseCharactersForSpecLookup } from '../utils/charaSpecHelper';
 import FilterAccordion from './FilterAccordion';
+import FormationDetailCard from './FormationDetailCard';
 
 const VALID_ATTRS = ['火', '水', '木', '光', '闇'];
 const ZETSUKYU_DIFFS = [
@@ -150,7 +153,15 @@ export function parseAdventCollectionRows(rows) {
 }
 
 // 降臨キャラ詳細モーダル（降臨運極状況タブ＆全ページ検索モーダルの両方で使用）
-export function CollectionDetailModal({ item, formations = [], onClose }) {
+export function CollectionDetailModal({
+  item,
+  formations = [],
+  characterData = null,
+  onClose,
+}) {
+  const [viewMode, setViewMode] = useState('list');
+  const [detailDensity, setDetailDensity] = useState('full');
+
   useEffect(() => {
     if (!item) return;
     const onKeyDown = (e) => {
@@ -159,6 +170,12 @@ export function CollectionDetailModal({ item, formations = [], onClose }) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [item, onClose]);
+
+  const specCharacters = useMemo(
+    () =>
+      viewMode === 'detail' ? parseCharactersForSpecLookup(characterData) : [],
+    [viewMode, characterData]
+  );
 
   if (!item) return null;
 
@@ -174,11 +191,15 @@ export function CollectionDetailModal({ item, formations = [], onClose }) {
   );
 
   const slotLabels = ['1体目', '2体目', '3体目'];
+  const isWideDetail = viewMode === 'detail' && formations.length > 0;
+  const hasVisibleFormation = formations.some((q) => q.isVisible);
 
   return (
     <div className="char-modal-overlay" onClick={onClose}>
       <div
-        className="char-modal collection-detail-modal"
+        className={`char-modal collection-detail-modal ${
+          isWideDetail ? 'is-detail-wide' : ''
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* ヘッダー */}
@@ -305,9 +326,67 @@ export function CollectionDetailModal({ item, formations = [], onClose }) {
 
           {/* 2. 登録済みの編成 */}
           <div className="char-modal-section">
-            <h4 className="char-modal-section-title">
-              ⚔️ 登録済みの周回・攻略編成（{formations.length} 件）
-            </h4>
+            <div className="fmd-section-head">
+              <h4 className="char-modal-section-title" style={{ margin: 0 }}>
+                ⚔️ 登録済みの周回・攻略編成（{formations.length} 件）
+              </h4>
+
+              {formations.length > 0 && (
+                <div className="fmd-mode-controls">
+                  <div
+                    className="cmp-seg-toggle"
+                    role="group"
+                    aria-label="表示切替"
+                  >
+                    <button
+                      type="button"
+                      className={`cmp-seg-btn ${
+                        viewMode === 'list' ? 'active' : ''
+                      }`}
+                      onClick={() => setViewMode('list')}
+                    >
+                      📋 リスト
+                    </button>
+                    <button
+                      type="button"
+                      className={`cmp-seg-btn ${
+                        viewMode === 'detail' ? 'active' : ''
+                      }`}
+                      onClick={() => setViewMode('detail')}
+                    >
+                      📊 詳細表示
+                    </button>
+                  </div>
+
+                  {viewMode === 'detail' && (
+                    <div
+                      className="cmp-seg-toggle"
+                      role="group"
+                      aria-label="詳細表示モード"
+                    >
+                      <button
+                        type="button"
+                        className={`cmp-seg-btn ${
+                          detailDensity === 'slim' ? 'active' : ''
+                        }`}
+                        onClick={() => setDetailDensity('slim')}
+                      >
+                        スリム
+                      </button>
+                      <button
+                        type="button"
+                        className={`cmp-seg-btn ${
+                          detailDensity === 'full' ? 'active' : ''
+                        }`}
+                        onClick={() => setDetailDensity('full')}
+                      >
+                        フル
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
             {formations.length === 0 ? (
               <div className="char-modal-empty">
@@ -315,9 +394,31 @@ export function CollectionDetailModal({ item, formations = [], onClose }) {
               </div>
             ) : (
               <div className="advent-modal-formations">
-                {formations.map((quest) => {
+                {formations.map((quest, fIdx) => {
                   const cardAttr =
                     quest.attr || detectFallbackAttr(quest.questName, quest.slots);
+                  const cardGuideLinks = filterModalCardGuideLinks(
+                    quest.guideLinks,
+                    directGameWithUrl
+                  );
+
+                  if (viewMode === 'detail') {
+                    return (
+                      <FormationDetailCard
+                        key={quest.id}
+                        quest={quest}
+                        cardAttr={cardAttr}
+                        guideLinks={cardGuideLinks}
+                        characters={specCharacters}
+                        density={detailDensity}
+                        collapsible={formations.length > 1}
+                        defaultExpanded={
+                          hasVisibleFormation ? quest.isVisible : fIdx === 0
+                        }
+                      />
+                    );
+                  }
+
                   return (
                     <div
                       key={quest.id}
@@ -396,9 +497,9 @@ export function CollectionDetailModal({ item, formations = [], onClose }) {
                         </div>
                       )}
 
-                      {quest.guideLinks && quest.guideLinks.length > 0 && (
+                      {cardGuideLinks.length > 0 && (
                         <div className="quest-guide-links">
-                          {quest.guideLinks.map((link, lIdx) => (
+                          {cardGuideLinks.map((link, lIdx) => (
                             <a
                               key={`${link.url}-${lIdx}`}
                               href={link.url}
@@ -442,6 +543,7 @@ export function CollectionDetailModal({ item, formations = [], onClose }) {
 export default function AdventCollectionTab({
   data,
   formationData,
+  characterData = null,
   initialSearch = null,
 }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -1159,6 +1261,7 @@ export default function AdventCollectionTab({
       <CollectionDetailModal
         item={selectedDetailItem}
         formations={selectedDetailItem ? selectedDetailItem.formations : []}
+        characterData={characterData}
         onClose={() => setSelectedDetailItem(null)}
       />
     </div>

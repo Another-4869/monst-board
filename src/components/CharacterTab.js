@@ -1,4 +1,4 @@
-// キャラタブ（所持一覧・性能絞り込み・キャラ詳細モーダル）
+// キャラタブ（所持一覧・性能絞り込み・キャラ詳細モーダル・横並び性能比較）
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { parseFormationQuests, detectFallbackAttr } from './FormationTab';
@@ -18,6 +18,10 @@ import {
   getLuckSkillIcon,
 } from '../utils/charaSpecHelper';
 import FilterAccordion from './FilterAccordion';
+import CharacterCompareModal, {
+  MAX_COMPARE_SLOTS,
+  splitFruitLines,
+} from './CharacterCompareModal';
 
 const CUSTOM_GACHA_ORDER = [
   '超獣神祭',
@@ -53,6 +57,10 @@ function isSameCharForFormation(slotCharName, targetCharName) {
   if (s === t) return true;
   const sBase = s.replace(/[（(【\[].*$/, '');
   return sBase === t;
+}
+
+function getCharUniqueKey(char) {
+  return `${String(char?.no ?? '').trim()}__${String(char?.name || '').trim()}`;
 }
 
 // 実シートから「図鑑No. / キャラ名 → アカウント別わくわくの実マップ」を構築
@@ -248,7 +256,7 @@ export function CharacterDetailModal({
       return {
         accName,
         text,
-        isGensen: text.includes('速必'),
+        isGensen: text.includes('速必') || text.includes('速殺'),
       };
     });
 
@@ -731,6 +739,11 @@ export default function CharacterTab({
   const [isTwoCol, setIsTwoCol] = useState(true);
   const [selectedChar, setSelectedChar] = useState(null);
 
+  // 横並び比較スロット状態（最大8枠・同キャラ複製可）
+  const [compareSlots, setCompareSlots] = useState([]);
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
+  const nextSlotSeqRef = useRef(1);
+
   const gachaDropdownRef = useRef(null);
   const raceDropdownRef = useRef(null);
   const lastAppliedNonceRef = useRef(null);
@@ -800,6 +813,217 @@ export default function CharacterTab({
     () => parseFormationQuests(formationData),
     [formationData]
   );
+
+  // 最新キャラ配列から比較スロットの実体を引き直す
+  const charByKey = useMemo(() => {
+    const map = new Map();
+    allCharacters.forEach((c) => map.set(getCharUniqueKey(c), c));
+    return map;
+  }, [allCharacters]);
+
+  const activeCompareSlots = useMemo(() => {
+    return compareSlots
+      .map((s) => {
+        const liveChar = charByKey.get(s.charKey) || s.character;
+        if (!liveChar) return null;
+        return { ...s, character: liveChar };
+      })
+      .filter(Boolean);
+  }, [compareSlots, charByKey]);
+
+  const compareCountByCharKey = useMemo(() => {
+    const map = new Map();
+    activeCompareSlots.forEach((s) => {
+      map.set(s.charKey, (map.get(s.charKey) || 0) + 1);
+    });
+    return map;
+  }, [activeCompareSlots]);
+
+  // 未使用の所持アカウントを優先し、複数体所持時は編成の実と一致する個体を選ぶ
+  const pickDefaultAccount = (
+    char,
+    existingSlots,
+    preferredAcc = '',
+    preferredFruits = ''
+  ) => {
+    const owned = char?.ownedAccounts || [];
+    if (owned.length === 0) return '';
+
+    let pickedAcc = '';
+    if (preferredAcc) {
+      pickedAcc =
+        owned.find(
+          (acc) => normalizeName(acc) === normalizeName(preferredAcc)
+        ) || '';
+    }
+    if (!pickedAcc) {
+      const used = new Set(
+        existingSlots
+          .map((s) => String(s.selectedAccount || '').split('::')[0])
+          .filter(Boolean)
+      );
+      pickedAcc = owned.find((acc) => !used.has(acc)) || owned[0];
+    }
+
+    const noKey = String(char?.no || '').trim();
+    const nameKey = normalizeName(char?.name);
+    const fruitsMap =
+      (noKey && wakuLookup.byNo.get(noKey)) ||
+      (nameKey && wakuLookup.byName.get(nameKey)) ||
+      null;
+    const rawFruitText = fruitsMap ? fruitsMap[pickedAcc] || '' : '';
+    const lines = splitFruitLines(rawFruitText);
+
+    if (lines.length <= 1) return pickedAcc;
+
+    // 複数行ある場合、編成で指定された実と最も一致数が多い行を選ぶ
+    const targetTokens = String(preferredFruits || '')
+      .split(/[\s\u3000,、/／・]+/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+
+    if (targetTokens.length === 0) return `${pickedAcc}::0`;
+
+    let bestIdx = 0;
+    let bestScore = -1;
+    lines.forEach((line, idx) => {
+      const score = targetTokens.filter((tok) => line.includes(tok)).length;
+      if (score > bestScore) {
+        bestScore = score;
+        bestIdx = idx;
+      }
+    });
+    return `${pickedAcc}::${bestIdx}`;
+  };
+
+  const handleAddCompareChar = (char, preferredAcc = '') => {
+    setCompareSlots((prev) => {
+      if (prev.length >= MAX_COMPARE_SLOTS) return prev;
+      const slotId = `cmp-${nextSlotSeqRef.current++}`;
+      return [
+        ...prev,
+        {
+          slotId,
+          charKey: getCharUniqueKey(char),
+          character: char,
+          selectedAccount: pickDefaultAccount(char, prev, preferredAcc),
+        },
+      ];
+    });
+  };
+
+  // 一覧カード上の「比較」ボタン（未選択なら追加・選択済みなら解除）
+  const handleToggleCompareFromCard = (e, char) => {
+    e.stopPropagation();
+    const key = getCharUniqueKey(char);
+    setCompareSlots((prev) => {
+      if (prev.some((s) => s.charKey === key)) {
+        return prev.filter((s) => s.charKey !== key);
+      }
+      if (prev.length >= MAX_COMPARE_SLOTS) return prev;
+      const slotId = `cmp-${nextSlotSeqRef.current++}`;
+      return [
+        ...prev,
+        {
+          slotId,
+          charKey: key,
+          character: char,
+          selectedAccount: pickDefaultAccount(char, prev),
+        },
+      ];
+    });
+  };
+
+  const handleRemoveCompareSlot = (slotId) => {
+    setCompareSlots((prev) => prev.filter((s) => s.slotId !== slotId));
+  };
+
+  const handleMoveCompareSlot = (slotId, direction) => {
+    setCompareSlots((prev) => {
+      const idx = prev.findIndex((s) => s.slotId === slotId);
+      if (idx === -1) return prev;
+      const nextIdx = idx + direction;
+      if (nextIdx < 0 || nextIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, moved);
+      return copy;
+    });
+  };
+
+  const handleDuplicateCompareSlot = (slotId) => {
+    setCompareSlots((prev) => {
+      if (prev.length >= MAX_COMPARE_SLOTS) return prev;
+      const idx = prev.findIndex((s) => s.slotId === slotId);
+      if (idx === -1) return prev;
+      const src = prev[idx];
+      const liveChar = charByKey.get(src.charKey) || src.character;
+      const newSlot = {
+        slotId: `cmp-${nextSlotSeqRef.current++}`,
+        charKey: src.charKey,
+        character: liveChar,
+        selectedAccount: pickDefaultAccount(liveChar, prev),
+      };
+      const copy = [...prev];
+      copy.splice(idx + 1, 0, newSlot);
+      return copy;
+    });
+  };
+
+  const handleChangeCompareAccount = (slotId, accountName) => {
+    setCompareSlots((prev) =>
+      prev.map((s) =>
+        s.slotId === slotId ? { ...s, selectedAccount: accountName } : s
+      )
+    );
+  };
+
+  // 登録済み編成（1st〜4th）を比較スロットへ一括読み込み
+  const handleLoadFormationIntoCompare = (quest) => {
+    const newSlots = [];
+    const skippedNames = [];
+
+    (quest?.slots || []).forEach((fSlot) => {
+      if (!fSlot.charName || newSlots.length >= MAX_COMPARE_SLOTS) return;
+
+      const candidates = allCharacters.filter((c) =>
+        isSameCharForFormation(fSlot.charName, c.name)
+      );
+      let matched = null;
+      if (candidates.length === 1) {
+        matched = candidates[0];
+      } else if (candidates.length > 1) {
+        // 同名キャラがある場合は担当アカウントを所持している方を優先
+        const accNorm = normalizeName(fSlot.account);
+        matched =
+          candidates.find((c) =>
+            (c.ownedAccounts || []).some((a) => normalizeName(a) === accNorm)
+          ) || candidates[0];
+      }
+
+      if (!matched) {
+        skippedNames.push(fSlot.charName);
+        return;
+      }
+
+      newSlots.push({
+        slotId: `cmp-${nextSlotSeqRef.current++}`,
+        charKey: getCharUniqueKey(matched),
+        character: matched,
+        selectedAccount: pickDefaultAccount(
+          matched,
+          newSlots,
+          fSlot.account,
+          fSlot.fruits
+        ),
+      });
+    });
+
+    if (newSlots.length > 0) {
+      setCompareSlots(newSlots);
+    }
+    return { loadedCount: newSlots.length, skippedNames };
+  };
 
   // カード全体クリック（テキスト選択ドラッグ時は誤爆させない）
   const handleCardClick = (char) => {
@@ -892,7 +1116,11 @@ export default function CharacterTab({
   };
 
   return (
-    <div className="character-wrapper">
+    <div
+      className={`character-wrapper ${
+        activeCompareSlots.length > 0 ? 'has-compare-tray' : ''
+      }`}
+    >
       <FilterAccordion
         title="検索・絞り込み"
         activeCount={activeFilterCount}
@@ -910,6 +1138,20 @@ export default function CharacterTab({
             onChange={(e) => setSearchTerm(e.target.value)}
           />
           <button
+            type="button"
+            className={`orb-sort-btn cmp-open-top-btn ${
+              activeCompareSlots.length > 0 ? 'has-items' : ''
+            }`}
+            onClick={() => setIsCompareOpen(true)}
+            title="選択中のキャラまたは登録済み編成を横並び比較"
+          >
+            ⚖️ 比較
+            {activeCompareSlots.length > 0
+              ? ` (${activeCompareSlots.length})`
+              : ''}
+          </button>
+          <button
+            type="button"
             className="orb-sort-btn"
             onClick={() => setIsTwoCol(!isTwoCol)}
           >
@@ -1183,16 +1425,27 @@ export default function CharacterTab({
       >
         {visibleCharacters.map((char) => {
           const spec = char.spec || { hasSpec: false };
+          const cKey = getCharUniqueKey(char);
+          const inCompareCount = compareCountByCharKey.get(cKey) || 0;
+          const isInCompare = inCompareCount > 0;
+          const isCompareFull =
+            !isInCompare && activeCompareSlots.length >= MAX_COMPARE_SLOTS;
+
           return (
             <div
               key={char.rIdx}
-              className={`char-card char-card-clickable char-card-attr-${char.attr}`}
+              className={`char-card char-card-clickable char-card-attr-${char.attr} ${
+                isInCompare ? 'is-in-compare' : ''
+              }`}
               role="button"
               tabIndex={0}
               title="タップして性能・厳選内容・編成を表示"
               onClick={() => handleCardClick(char)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
+                if (
+                  e.target === e.currentTarget &&
+                  (e.key === 'Enter' || e.key === ' ')
+                ) {
                   e.preventDefault();
                   setSelectedChar(char);
                 }
@@ -1214,8 +1467,30 @@ export default function CharacterTab({
                     <span className="char-name-chevron">›</span>
                   </span>
                 </div>
-                <div className="char-count">
-                  所持 <span className="count-number">{char.ownedCount}</span> 体
+                <div className="char-header-right">
+                  <button
+                    type="button"
+                    className={`char-compare-toggle-btn ${
+                      isInCompare ? 'active' : ''
+                    }`}
+                    disabled={isCompareFull}
+                    onClick={(e) => handleToggleCompareFromCard(e, char)}
+                    title={
+                      isInCompare
+                        ? '比較リストから外す'
+                        : isCompareFull
+                        ? `比較は最大${MAX_COMPARE_SLOTS}体までです`
+                        : '比較リストへ追加'
+                    }
+                  >
+                    {isInCompare
+                      ? `✓ 比較中${inCompareCount > 1 ? `×${inCompareCount}` : ''}`
+                      : '＋ 比較'}
+                  </button>
+                  <div className="char-count">
+                    所持 <span className="count-number">{char.ownedCount}</span>{' '}
+                    体
+                  </div>
                 </div>
               </div>
 
@@ -1259,12 +1534,73 @@ export default function CharacterTab({
         })}
       </div>
 
+      {/* 下部フローティング比較トレイ */}
+      {activeCompareSlots.length > 0 && (
+        <div className="cmp-tray">
+          <div className="cmp-tray-chips">
+            <span className="cmp-tray-count">
+              ⚖️ {activeCompareSlots.length}/{MAX_COMPARE_SLOTS}
+            </span>
+            {activeCompareSlots.map((s) => (
+              <span key={s.slotId} className="cmp-tray-chip">
+                <span
+                  className={`advent-attr-dot attr-dot-${s.character.attr}`}
+                />
+                <span className="cmp-tray-chip-name">{s.character.name}</span>
+                <button
+                  type="button"
+                  className="cmp-tray-chip-x"
+                  onClick={() => handleRemoveCompareSlot(s.slotId)}
+                  aria-label={`${s.character.name}を外す`}
+                >
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
+
+          <div className="cmp-tray-actions">
+            <button
+              type="button"
+              className="cmp-tray-clear-btn"
+              onClick={() => setCompareSlots([])}
+            >
+              クリア
+            </button>
+            <button
+              type="button"
+              className="cmp-tray-open-btn"
+              onClick={() => setIsCompareOpen(true)}
+            >
+              比較する →
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* キャラ詳細モーダル */}
       <CharacterDetailModal
         character={selectedChar}
         wakuLookup={wakuLookup}
         parsedFormations={parsedFormations}
         onClose={() => setSelectedChar(null)}
+      />
+
+      {/* 横並び性能比較モーダル */}
+      <CharacterCompareModal
+        isOpen={isCompareOpen}
+        slots={activeCompareSlots}
+        allCharacters={allCharacters}
+        wakuLookup={wakuLookup}
+        parsedFormations={parsedFormations}
+        onClose={() => setIsCompareOpen(false)}
+        onAddCharacter={handleAddCompareChar}
+        onRemoveSlot={handleRemoveCompareSlot}
+        onMoveSlot={handleMoveCompareSlot}
+        onDuplicateSlot={handleDuplicateCompareSlot}
+        onChangeAccount={handleChangeCompareAccount}
+        onLoadFormation={handleLoadFormationIntoCompare}
+        onClearAll={() => setCompareSlots([])}
       />
     </div>
   );
