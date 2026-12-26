@@ -1,4 +1,4 @@
-// キャラ性能 横並び比較モーダル（最大8体・シナジー集計・コネクト自動判定・実かぶりチェック・編成読込）
+// キャラ性能 横並び比較モーダル（最大8体・シナジー集計・コネクト自動判定・実かぶりチェック・編成読込・お気に入り連動）
 
 import React, { useState, useMemo, useEffect } from 'react';
 import {
@@ -22,6 +22,12 @@ function normalizeText(str) {
     .normalize('NFKC')
     .replace(/\s+/g, '')
     .toLowerCase();
+}
+
+function getCharFavKey(no, name = '') {
+  const noStr = no !== null && no !== undefined ? String(no).trim() : '';
+  if (noStr) return noStr;
+  return String(name || '').trim();
 }
 
 // 1セル内の実テキストを改行で個体ごとの配列へ分割
@@ -52,6 +58,7 @@ export default function CharacterCompareModal({
   allCharacters = [],
   wakuLookup = null,
   parsedFormations = [],
+  favoriteCharSet = null,
   onClose,
   onAddCharacter,
   onRemoveSlot,
@@ -133,7 +140,6 @@ export default function CharacterCompareModal({
           accName,
           rawText,
           lines,
-          isGensen: rawText.includes('速必') || rawText.includes('速殺'),
         };
       });
 
@@ -327,8 +333,17 @@ export default function CharacterCompareModal({
     };
   }, [resolvedSlots]);
 
-  // モーダル内「キャラ追加」検索候補（案A：文字入力時のみ表示）
+  // モーダル内「キャラ追加」候補（未入力時は★お気に入り表示、検索時は★を上位ソート）
   const hasCharQuery = hasEffectiveSearchQuery(charSearch);
+  const favoritePickerChars = useMemo(() => {
+    if (activePicker !== 'char' || !favoriteCharSet || favoriteCharSet.size === 0) {
+      return [];
+    }
+    return allCharacters
+      .filter((c) => favoriteCharSet.has(getCharFavKey(c.no, c.name)))
+      .slice(0, 36);
+  }, [activePicker, allCharacters, favoriteCharSet]);
+
   const charPickerResults = useMemo(() => {
     if (activePicker !== 'char' || !hasCharQuery) return [];
     return allCharacters
@@ -338,8 +353,17 @@ export default function CharacterCompareModal({
           charSearch
         )
       )
+      .sort((a, b) => {
+        const aFav = Boolean(
+          favoriteCharSet && favoriteCharSet.has(getCharFavKey(a.no, a.name))
+        );
+        const bFav = Boolean(
+          favoriteCharSet && favoriteCharSet.has(getCharFavKey(b.no, b.name))
+        );
+        return Number(bFav) - Number(aFav);
+      })
       .slice(0, 36);
-  }, [activePicker, hasCharQuery, charSearch, allCharacters]);
+  }, [activePicker, hasCharQuery, charSearch, allCharacters, favoriteCharSet]);
 
   // モーダル内「編成から読み込み」候補
   const formationPickerResults = useMemo(() => {
@@ -388,6 +412,10 @@ export default function CharacterCompareModal({
   const hasAnyShin = resolvedSlots.some(
     (s) => s.spec?.shotSkill || s.spec?.assistSkill
   );
+
+  const displayedPickerChars = hasCharQuery
+    ? charPickerResults
+    : favoritePickerChars;
 
   return (
     <div className="char-modal-overlay cmp-overlay" onClick={onClose}>
@@ -472,7 +500,7 @@ export default function CharacterCompareModal({
           </div>
         </div>
 
-        {/* ピッカーパネル（キャラ追加：検索入力時のみ候補表示） */}
+        {/* ピッカーパネル（キャラ追加：未入力時は★お気に入り表示、検索時は★優先） */}
         {activePicker === 'char' && (
           <div className="cmp-picker-panel">
             <div className="cmp-picker-head">
@@ -493,30 +521,48 @@ export default function CharacterCompareModal({
                 閉じる
               </button>
             </div>
-            {!hasCharQuery ? (
+
+            {!hasCharQuery && favoritePickerChars.length > 0 && (
+              <div className="cmp-picker-sublabel">
+                ⭐ お気に入りキャラ（{favoritePickerChars.length}体）から追加
+              </div>
+            )}
+
+            {displayedPickerChars.length > 0 ? (
+              <div className="cmp-picker-grid">
+                {displayedPickerChars.map((c) => {
+                  const isFav = Boolean(
+                    favoriteCharSet &&
+                      favoriteCharSet.has(getCharFavKey(c.no, c.name))
+                  );
+                  return (
+                    <button
+                      key={c.rIdx}
+                      type="button"
+                      className={`cmp-picker-item ${isFav ? 'is-fav' : ''}`}
+                      disabled={!canAddMore}
+                      onClick={() => {
+                        onAddCharacter(c);
+                        setLoadNotice('');
+                      }}
+                    >
+                      <span className={`attr attr-${c.attr} cmp-mini-attr`}>
+                        {c.attr}
+                      </span>
+                      {isFav && (
+                        <span className="cmp-picker-fav-star" title="お気に入り">
+                          ★
+                        </span>
+                      )}
+                      <span className="cmp-picker-name">{c.name}</span>
+                      <span className="cmp-picker-meta">所持{c.ownedCount}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : !hasCharQuery ? (
               <div className="cmp-picker-empty">
                 🔎 キャラ名・No.・アビリティを入力すると候補が表示されます
-              </div>
-            ) : charPickerResults.length > 0 ? (
-              <div className="cmp-picker-grid">
-                {charPickerResults.map((c) => (
-                  <button
-                    key={c.rIdx}
-                    type="button"
-                    className="cmp-picker-item"
-                    disabled={!canAddMore}
-                    onClick={() => {
-                      onAddCharacter(c);
-                      setLoadNotice('');
-                    }}
-                  >
-                    <span className={`attr attr-${c.attr} cmp-mini-attr`}>
-                      {c.attr}
-                    </span>
-                    <span className="cmp-picker-name">{c.name}</span>
-                    <span className="cmp-picker-meta">所持{c.ownedCount}</span>
-                  </button>
-                ))}
               </div>
             ) : (
               <div className="cmp-picker-empty">
@@ -1050,10 +1096,6 @@ export default function CharacterCompareModal({
                                           key={`${tok.raw}-${tIdx}`}
                                           className={`cmp-fruit-chip ${
                                             isDup ? 'is-dup' : ''
-                                          } ${
-                                            tok.key === '速殺'
-                                              ? 'is-sokuhitsu'
-                                              : ''
                                           }`}
                                           title={
                                             isDup
@@ -1282,11 +1324,7 @@ export default function CharacterCompareModal({
                                   <span className="cmp-all-fruit-acc">
                                     {ent.accName}
                                   </span>
-                                  <span
-                                    className={`cmp-all-fruit-txt ${
-                                      ent.isGensen ? 'is-sokuhitsu' : ''
-                                    }`}
-                                  >
+                                  <span className="cmp-all-fruit-txt">
                                     {ent.rawText || '（未厳選）'}
                                   </span>
                                 </div>

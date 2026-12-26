@@ -1,9 +1,12 @@
-// アプリ本体・ホーム画面・タブ切替＆データ同期・合言葉ロック・毎時00分自動同期
+// アプリ本体・ホーム画面・タブ切替＆データ同期・合言葉ロック・毎時00分自動同期・お気に入り同期
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import './style.css';
 
-import CharacterTab, { CharacterDetailModal } from './components/CharacterTab';
+import CharacterTab, {
+  CharacterDetailModal,
+  parseCharacterRows,
+} from './components/CharacterTab';
 import WakuwakuTab from './components/WakuwakuTab';
 import FormationTab, {
   parseFormationQuests,
@@ -46,6 +49,13 @@ const getHourStartMs = (ms = Date.now()) => {
   const d = new Date(ms);
   d.setMinutes(0, 0, 0);
   return d.getTime();
+};
+
+// キャラのお気に入りキー生成（キャラタブ・厳選タブ共通で図鑑No.を優先）
+const buildCharFavKey = (no, name = '') => {
+  const noStr = no !== null && no !== undefined ? String(no).trim() : '';
+  if (noStr) return noStr;
+  return String(name || '').trim();
 };
 
 // ChangelogTab.js の一番上にある最新バージョンと日付を自動取得
@@ -410,6 +420,107 @@ export default function App() {
     }
   };
 
+  // お気に入り（キャラ／クエスト）の同期状態
+  const favoriteData = useMemo(() => {
+    const raw = sheetData && sheetData._favorites;
+    const chars = Array.isArray(raw && raw.chars)
+      ? raw.chars.map((v) => String(v || '').trim()).filter(Boolean)
+      : [];
+    const quests = Array.isArray(raw && raw.quests)
+      ? raw.quests.map((v) => String(v || '').trim()).filter(Boolean)
+      : [];
+    return {
+      chars,
+      quests,
+      charSet: new Set(chars),
+      questSet: new Set(quests),
+    };
+  }, [sheetData]);
+
+  // お気に入り（★）を切り替え（画面は即時反映＋裏でGASへ同期）
+  const handleToggleFavorite = async (type, itemKey, nextFavOverride) => {
+    const field = type === 'char' ? 'chars' : type === 'quest' ? 'quests' : '';
+    const cleanKey = String(itemKey || '').trim();
+    if (!field || !cleanKey) return;
+
+    let prevFavorites = { chars: [], quests: [] };
+    let nextFav = true;
+
+    setSheetData((prev) => {
+      if (!prev) return prev;
+      const curRaw = prev._favorites || {};
+      const curChars = Array.isArray(curRaw.chars) ? curRaw.chars : [];
+      const curQuests = Array.isArray(curRaw.quests) ? curRaw.quests : [];
+      prevFavorites = { chars: [...curChars], quests: [...curQuests] };
+
+      const targetList = field === 'chars' ? curChars : curQuests;
+      const currentlyFav = targetList.includes(cleanKey);
+      nextFav =
+        typeof nextFavOverride === 'boolean' ? nextFavOverride : !currentlyFav;
+
+      const updatedList = targetList.filter((k) => k !== cleanKey);
+      if (nextFav) updatedList.push(cleanKey);
+
+      const updated = {
+        ...prev,
+        _favorites: {
+          chars: field === 'chars' ? updatedList : curChars,
+          quests: field === 'quests' ? updatedList : curQuests,
+        },
+      };
+      try {
+        localStorage.setItem('monstData', JSON.stringify(updated));
+      } catch (e) {}
+      return updated;
+    });
+
+    try {
+      const qs = new URLSearchParams({
+        token: authToken,
+        action: 'toggleFavorite',
+        type,
+        key: cleanKey,
+        fav: nextFav ? 'true' : 'false',
+      });
+      const res = await fetch(`${API_URL}?${qs.toString()}`);
+      const json = await res.json();
+
+      if (json && json.code === 'UNAUTHORIZED') {
+        clearAuthAndLock(
+          '合言葉が変更されたためロックしました。新しい合言葉を入力してください。'
+        );
+        return;
+      }
+
+      if (json && json.status === 'success' && json.favorites) {
+        setSheetData((prev) => {
+          if (!prev) return prev;
+          const synced = {
+            ...prev,
+            _favorites: json.favorites,
+          };
+          try {
+            localStorage.setItem('monstData', JSON.stringify(synced));
+          } catch (e) {}
+          return synced;
+        });
+      } else {
+        throw new Error((json && json.message) || '保存に失敗しました');
+      }
+    } catch (err) {
+      console.error('お気に入りの保存エラー:', err);
+      setSheetData((prev) => {
+        if (!prev) return prev;
+        const reverted = { ...prev, _favorites: prevFavorites };
+        try {
+          localStorage.setItem('monstData', JSON.stringify(reverted));
+        } catch (e) {}
+        return reverted;
+      });
+      alert('お気に入りの保存に失敗しました。時間をおいて再度お試しください。');
+    }
+  };
+
   useEffect(() => {
     if (!authToken) {
       setIsFirstLoading(false);
@@ -604,6 +715,17 @@ export default function App() {
     handleSelectTab(tabId, { keepSearch: true });
   };
 
+  // ホームのお気に入り枠から「★のみ絞り込み」状態でタブへジャンプ
+  const handleJumpToFavoritesTab = (tabId) => {
+    setTabSearchPayload({
+      tabId,
+      query: '',
+      favOnly: true,
+      nonce: Date.now(),
+    });
+    handleSelectTab(tabId, { keepSearch: true });
+  };
+
   // ヘッダーの「← 戻る」ボタン
   const handleGoBack = () => {
     if (historyState.idx <= 0) return;
@@ -674,7 +796,12 @@ export default function App() {
     }
   };
 
-  // 編成シート＆降臨集めシートのパース結果
+  // キャラ・編成・降臨集めシートのパース結果
+  const allCharacters = useMemo(
+    () => (sheetData ? parseCharacterRows(sheetData['キャラ']).characters : []),
+    [sheetData]
+  );
+
   const parsedFormations = useMemo(
     () => (sheetData ? parseFormationQuests(sheetData['編成']) : []),
     [sheetData]
@@ -684,6 +811,51 @@ export default function App() {
     () => parseAdventCollectionSheet(sheetData ? sheetData['降臨集め'] : null),
     [sheetData]
   );
+
+  // ホーム画面用：お気に入り（★）ピン留め一覧を実体データへ解決
+  const pinnedFavorites = useMemo(() => {
+    const charMap = new Map();
+    allCharacters.forEach((c) => {
+      const k = buildCharFavKey(c.no, c.name);
+      if (k && !charMap.has(k)) charMap.set(k, c);
+    });
+
+    const pinnedChars = favoriteData.chars
+      .map((key) => charMap.get(key))
+      .filter(Boolean);
+
+    const pinnedQuests = favoriteData.quests
+      .map((qName) => {
+        const matchedFormations = parsedFormations.filter(
+          (f) => f.questName === qName
+        );
+        const visibleFormations = matchedFormations.filter((f) => f.isVisible);
+        const primary = visibleFormations[0] || matchedFormations[0] || null;
+        const colInfo = findAdventCollectionInfo(
+          qName,
+          primary ? primary.category : '',
+          adventCollectionIndex
+        );
+        const attr =
+          (primary && primary.attr) ||
+          (colInfo && colInfo.attr) ||
+          (primary ? detectFallbackAttr(primary.questName, primary.slots || []) : '');
+
+        return {
+          questName: qName,
+          category:
+            (primary && primary.category) ||
+            (colInfo && colInfo.difficulty) ||
+            'クエスト',
+          attr: attr === 'default' ? '' : attr,
+          primaryQuest: primary,
+          formations: matchedFormations,
+        };
+      })
+      .filter(Boolean);
+
+    return { chars: pinnedChars, quests: pinnedQuests };
+  }, [allCharacters, parsedFormations, adventCollectionIndex, favoriteData]);
 
   // ホーム画面のページ一覧バッジ用：運極達成枠数サマリー
   const collectionSummary = useMemo(() => {
@@ -739,7 +911,7 @@ export default function App() {
     };
   }, [sheetData, parsedFormations, adventCollectionIndex]);
 
-  // 編成タブ・全ページ検索のカードタップ時に詳細モーダルを開く（絶級なら運極・降臨日も自動連携）
+  // 編成タブ・全ページ検索・ホームピン留めのタップ時に詳細モーダルを開く
   const handleOpenFormationQuest = (quest, relatedFormations) => {
     const excludedCats = [
       '星墓',
@@ -767,7 +939,6 @@ export default function App() {
           adventCollectionIndex
         );
 
-    // 降臨履歴から直近の降臨日（開催中＞今後の直近＞過去の最新）を取得
     let dayLabel = '';
     if (!isNonAdvent) {
       const historyDays = parseAdventHistorySheet(
@@ -1215,6 +1386,8 @@ export default function App() {
   const renderHomeDashboard = () => {
     const sheetButtons = NAV_ITEMS.filter((item) => item.id !== 'ホーム');
     const hasTodayTasks = todayDailyData.entries.some((e) => e.text !== '');
+    const hasPinnedFavorites =
+      pinnedFavorites.chars.length > 0 || pinnedFavorites.quests.length > 0;
 
     return (
       <div className="home-wrapper">
@@ -1268,6 +1441,102 @@ export default function App() {
               <span className="home-stat-num">
                 {dashboardStats.charCount} <small>体</small>
               </span>
+            </div>
+          </div>
+        )}
+
+        {/* 2.5. お気に入り（ピン留め）ショートカット */}
+        {hasPinnedFavorites && (
+          <div className="home-section">
+            <div className="home-section-header">
+              <h3 className="home-section-title">⭐ お気に入り（ピン留め）</h3>
+              <div className="home-more-links-group">
+                {pinnedFavorites.chars.length > 0 && (
+                  <button
+                    type="button"
+                    className="home-more-link"
+                    onClick={() => handleJumpToFavoritesTab('実')}
+                  >
+                    🍎 ★の厳選を見る →
+                  </button>
+                )}
+                {pinnedFavorites.chars.length > 0 &&
+                  pinnedFavorites.quests.length > 0 && (
+                    <span className="home-more-sep">/</span>
+                  )}
+                {pinnedFavorites.quests.length > 0 && (
+                  <button
+                    type="button"
+                    className="home-more-link"
+                    onClick={() => handleJumpToFavoritesTab('編成')}
+                  >
+                    ⚔️ ★の編成を見る →
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="home-fav-card">
+              {pinnedFavorites.chars.length > 0 && (
+                <div className="home-fav-group">
+                  <span className="home-fav-group-label">👾 キャラ</span>
+                  <div className="home-fav-chips">
+                    {pinnedFavorites.chars.map((char) => (
+                      <button
+                        key={buildCharFavKey(char.no, char.name)}
+                        type="button"
+                        className="home-fav-chip"
+                        onClick={() => setSelectedGlobalChar(char)}
+                        title="タップして性能・厳選・編成を表示"
+                      >
+                        {char.attr && (
+                          <span
+                            className={`advent-attr-dot attr-dot-${char.attr}`}
+                          />
+                        )}
+                        <span className="home-fav-chip-name">{char.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {pinnedFavorites.quests.length > 0 && (
+                <div className="home-fav-group">
+                  <span className="home-fav-group-label">⚔️ クエスト</span>
+                  <div className="home-fav-chips">
+                    {pinnedFavorites.quests.map((q) => (
+                      <button
+                        key={q.questName}
+                        type="button"
+                        className="home-fav-chip is-quest"
+                        onClick={() =>
+                          handleOpenFormationQuest(
+                            q.primaryQuest || {
+                              questName: q.questName,
+                              category: q.category,
+                              attr: q.attr,
+                              slots: [],
+                            },
+                            q.formations
+                          )
+                        }
+                        title="タップして編成・詳細を表示"
+                      >
+                        {q.attr && (
+                          <span
+                            className={`advent-attr-dot attr-dot-${q.attr}`}
+                          />
+                        )}
+                        <span className="home-fav-chip-cat">{q.category}</span>
+                        <span className="home-fav-chip-name">
+                          {q.questName}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -1644,6 +1913,8 @@ export default function App() {
             data={sheetData['キャラ']}
             wakuData={sheetData['実']}
             formationData={sheetData['編成']}
+            favoriteCharSet={favoriteData.charSet}
+            onToggleFavorite={handleToggleFavorite}
             initialSearch={getTabInitialSearch('キャラ')}
           />
         );
@@ -1651,6 +1922,8 @@ export default function App() {
         return (
           <WakuwakuTab
             wakuData={sheetData['実']}
+            favoriteCharSet={favoriteData.charSet}
+            onToggleFavorite={handleToggleFavorite}
             initialSearch={getTabInitialSearch('実')}
           />
         );
@@ -1659,6 +1932,8 @@ export default function App() {
           <FormationTab
             data={sheetData['編成']}
             onSelectQuest={handleOpenFormationQuest}
+            favoriteQuestSet={favoriteData.questSet}
+            onToggleFavorite={handleToggleFavorite}
             initialSearch={getTabInitialSearch('編成')}
           />
         );
@@ -1692,6 +1967,8 @@ export default function App() {
             updatedAt={sheetData['_adventUpdatedAt']}
             formationData={sheetData['編成']}
             characterData={sheetData['キャラ']}
+            favoriteQuestSet={favoriteData.questSet}
+            onToggleFavorite={handleToggleFavorite}
             onJumpToFormation={() => handleSelectTab('編成')}
             initialSearch={getTabInitialSearch('降臨')}
           />
@@ -1702,6 +1979,8 @@ export default function App() {
             data={sheetData['降臨集め']}
             formationData={sheetData['編成']}
             characterData={sheetData['キャラ']}
+            favoriteQuestSet={favoriteData.questSet}
+            onToggleFavorite={handleToggleFavorite}
             onJumpToFormation={() => handleSelectTab('編成')}
             initialSearch={getTabInitialSearch('降臨運極状況')}
           />
@@ -1905,14 +2184,18 @@ export default function App() {
       <QuestFormationModal
         questInfo={selectedHomeAdventQuest}
         characterData={sheetData['キャラ']}
+        favoriteQuestSet={favoriteData.questSet}
+        onToggleFavorite={handleToggleFavorite}
         onClose={() => setSelectedHomeAdventQuest(null)}
       />
 
-      {/* 共通：キャラ詳細モーダル（全ページ検索用） */}
+      {/* 共通：キャラ詳細モーダル（全ページ検索＆ホームピン留め用） */}
       <CharacterDetailModal
         character={selectedGlobalChar}
         wakuData={sheetData['実']}
         parsedFormations={parsedFormations}
+        favoriteCharSet={favoriteData.charSet}
+        onToggleFavorite={handleToggleFavorite}
         onClose={() => setSelectedGlobalChar(null)}
       />
 

@@ -1,4 +1,4 @@
-// 厳選タブ（わくわくの実テーブル）
+// 厳選タブ（わくわくの実テーブル・お気に入り絞り込み対応）
 
 import React, { useState, useEffect, useRef } from 'react';
 import {
@@ -7,19 +7,34 @@ import {
 } from '../utils/searchHelper';
 import FilterAccordion from './FilterAccordion';
 
-export default function WakuwakuTab({ wakuData, initialSearch = null }) {
+const getCharFavKey = (no, name = '') => {
+  const noStr = no !== null && no !== undefined ? String(no).trim() : '';
+  if (noStr) return noStr;
+  return String(name || '').trim();
+};
+
+export default function WakuwakuTab({
+  wakuData,
+  favoriteCharSet = null,
+  onToggleFavorite = null,
+  initialSearch = null,
+}) {
   const [wakuSearchTerm, setWakuSearchTerm] = useState('');
+  const [favOnly, setFavOnly] = useState(false);
   const [filterAccounts, setFilterAccounts] = useState([]);
   const [hideEmptyFruits, setHideEmptyFruits] = useState(false);
 
   const lastAppliedNonceRef = useRef(null);
 
-  // 全ページ検索からの検索語引き継ぎ
+  // 全ページ検索・ホームお気に入り枠からの引き継ぎ
   useEffect(() => {
-    if (!initialSearch || !initialSearch.query) return;
+    if (!initialSearch || (!initialSearch.query && !initialSearch.favOnly)) {
+      return;
+    }
     if (lastAppliedNonceRef.current === initialSearch.nonce) return;
     lastAppliedNonceRef.current = initialSearch.nonce;
-    setWakuSearchTerm(initialSearch.query);
+    setWakuSearchTerm(initialSearch.query || '');
+    setFavOnly(Boolean(initialSearch.favOnly));
     setFilterAccounts([]);
     setHideEmptyFruits(false);
   }, [initialSearch]);
@@ -35,8 +50,9 @@ export default function WakuwakuTab({ wakuData, initialSearch = null }) {
   }
 
   const hasSearch = hasEffectiveSearchQuery(wakuSearchTerm);
+  const favCharCount = favoriteCharSet ? favoriteCharSet.size : 0;
 
-  // 1. 先に「表示されるキャラ（行）」を絞り込む（キャラ名・No.・所持アカウントの実内容に対応）
+  // 1. 先に「表示されるキャラ（行）」を絞り込む（お気に入り・キャラ名・No.・所持アカウントの実内容に対応）
   const filteredRows = wakuData.filter((row, rIdx) => {
     if (rIdx === 0 || row[0] === 9999 || (!row[0] && !row[1] && !row[2]))
       return false;
@@ -44,6 +60,11 @@ export default function WakuwakuTab({ wakuData, initialSearch = null }) {
     const charNo =
       row[0] !== null && row[0] !== undefined ? row[0].toString() : '';
     const charName = row[2] ? row[2].toString() : '';
+
+    if (favOnly) {
+      const fKey = getCharFavKey(row[0], charName);
+      if (!favoriteCharSet || !favoriteCharSet.has(fKey)) return false;
+    }
 
     if (hasSearch) {
       let fruitTexts = '';
@@ -122,7 +143,7 @@ export default function WakuwakuTab({ wakuData, initialSearch = null }) {
     let keepColumn = false;
 
     if (!hideEmptyFruits) {
-      if (!hasSearch) {
+      if (!hasSearch && !favOnly) {
         keepColumn = true;
       } else {
         keepColumn = filteredRows.some((row) => {
@@ -159,11 +180,13 @@ export default function WakuwakuTab({ wakuData, initialSearch = null }) {
 
   const activeFilterCount =
     (hasSearch ? 1 : 0) +
+    (favOnly ? 1 : 0) +
     (filterAccounts.length > 0 ? 1 : 0) +
     (hideEmptyFruits ? 1 : 0);
 
   const handleResetFilters = () => {
     setWakuSearchTerm('');
+    setFavOnly(false);
     setFilterAccounts([]);
     setHideEmptyFruits(false);
   };
@@ -177,14 +200,25 @@ export default function WakuwakuTab({ wakuData, initialSearch = null }) {
         onReset={handleResetFilters}
         openSignal={initialSearch?.nonce || null}
       >
-        <input
-          type="text"
-          className="search-input"
-          style={{ marginBottom: '12px' }}
-          placeholder="キャラ名・No.・実で検索（,区切りで複数 例: 大典太光世,速必）..."
-          value={wakuSearchTerm}
-          onChange={(e) => setWakuSearchTerm(e.target.value)}
-        />
+        <div className="orb-search-bar-row" style={{ marginBottom: '12px' }}>
+          <input
+            type="text"
+            className="search-input"
+            style={{ marginBottom: 0 }}
+            placeholder="キャラ名・No.・実で検索（,区切りで複数 例: 大典太光世,速必）..."
+            value={wakuSearchTerm}
+            onChange={(e) => setWakuSearchTerm(e.target.value)}
+          />
+          <button
+            type="button"
+            className={`orb-sort-btn fav-filter-btn ${favOnly ? 'active' : ''}`}
+            onClick={() => setFavOnly((prev) => !prev)}
+            title="お気に入り（★）登録したキャラのみ表示"
+          >
+            {favOnly ? '★ お気に入りのみ' : '☆ ★のみ'}
+            {favCharCount > 0 ? ` (${favCharCount})` : ''}
+          </button>
+        </div>
 
         <div className="filter-row">
           <div className="account-label-area">
@@ -249,98 +283,130 @@ export default function WakuwakuTab({ wakuData, initialSearch = null }) {
         </div>
       </FilterAccordion>
 
-      <div className="table-scroll">
-        <table className="data-table sticky-table">
-          <thead>
-            <tr>
-              {displayHeaders.map((col, i) => (
-                <th
-                  key={col.index}
-                  className={
-                    i === 0
-                      ? 'freeze-no'
-                      : i === 1
-                      ? 'freeze-attr'
-                      : i === 2
-                      ? 'freeze-name'
-                      : ''
-                  }
-                >
-                  {col.name !== null ? col.name.toString() : ''}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {filteredRows.map((row, index) => {
-              const charAttr = row[1];
+      {filteredRows.length === 0 ? (
+        <div className="sch-search-empty">
+          {favOnly && favCharCount === 0
+            ? 'お気に入り登録されているキャラがまだありません（キャラ一覧やこの表の「☆」から登録できます）。'
+            : '条件に一致するキャラが見つかりません。'}
+        </div>
+      ) : (
+        <div className="table-scroll">
+          <table className="data-table sticky-table">
+            <thead>
+              <tr>
+                {displayHeaders.map((col, i) => (
+                  <th
+                    key={col.index}
+                    className={
+                      i === 0
+                        ? 'freeze-no'
+                        : i === 1
+                        ? 'freeze-attr'
+                        : i === 2
+                        ? 'freeze-name'
+                        : ''
+                    }
+                  >
+                    {col.name !== null ? col.name.toString() : ''}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRows.map((row, index) => {
+                const charAttr = row[1];
+                const charNameStr = row[2] !== null && row[2] !== undefined ? row[2].toString() : '';
+                const favKey = getCharFavKey(row[0], charNameStr);
+                const isFav = Boolean(
+                  favoriteCharSet && favoriteCharSet.has(favKey)
+                );
 
-              return (
-                <tr key={index}>
-                  {displayHeaders.map((col, i) => {
-                    const cIdx = col.index;
-                    const cell = row[cIdx];
+                return (
+                  <tr key={index} className={isFav ? 'is-fav-row' : ''}>
+                    {displayHeaders.map((col, i) => {
+                      const cIdx = col.index;
+                      const cell = row[cIdx];
 
-                    if (cIdx <= 2) {
+                      if (cIdx <= 2) {
+                        return (
+                          <td
+                            key={cIdx}
+                            className={
+                              i === 0
+                                ? 'freeze-no'
+                                : i === 1
+                                ? 'freeze-attr'
+                                : i === 2
+                                ? 'freeze-name'
+                                : ''
+                            }
+                          >
+                            {cIdx === 1 ? (
+                              <span className={`attr-label attr-${charAttr}`}>
+                                {cell}
+                              </span>
+                            ) : cIdx === 2 ? (
+                              <div className="waku-name-cell">
+                                {onToggleFavorite && (
+                                  <button
+                                    type="button"
+                                    className={`fav-star-btn compact ${
+                                      isFav ? 'active' : ''
+                                    }`}
+                                    onClick={() =>
+                                      onToggleFavorite('char', favKey, !isFav)
+                                    }
+                                    title={
+                                      isFav
+                                        ? 'お気に入りを解除'
+                                        : 'お気に入りに登録'
+                                    }
+                                    aria-label={
+                                      isFav
+                                        ? 'お気に入りを解除'
+                                        : 'お気に入りに登録'
+                                    }
+                                  >
+                                    {isFav ? '★' : '☆'}
+                                  </button>
+                                )}
+                                <span>{charNameStr}</span>
+                              </div>
+                            ) : cell !== null ? (
+                              cell.toString()
+                            ) : (
+                              ''
+                            )}
+                          </td>
+                        );
+                      }
+
+                      const statusIndex = cIdx + 16;
+                      const hasChar =
+                        row[statusIndex] === true ||
+                        row[statusIndex] === 1 ||
+                        row[statusIndex] === 'TRUE';
+
+                      if (!hasChar)
+                        return <td key={cIdx} className="not-owned-cell"></td>;
+
+                      const cellText = cell !== null ? cell.toString() : '';
+
                       return (
-                        <td
-                          key={cIdx}
-                          className={
-                            i === 0
-                              ? 'freeze-no'
-                              : i === 1
-                              ? 'freeze-attr'
-                              : i === 2
-                              ? 'freeze-name'
-                              : ''
-                          }
-                        >
-                          {cIdx === 1 ? (
-                            <span className={`attr-label attr-${charAttr}`}>
-                              {cell}
-                            </span>
-                          ) : cell !== null ? (
-                            cell.toString()
-                          ) : (
-                            ''
-                          )}
+                        <td key={cIdx} className="read-only-cell">
+                          <div className="cell-content-readonly">
+                            {cellText}
+                          </div>
                         </td>
                       );
-                    }
-
-                    const statusIndex = cIdx + 16;
-                    const hasChar =
-                      row[statusIndex] === true ||
-                      row[statusIndex] === 1 ||
-                      row[statusIndex] === 'TRUE';
-
-                    if (!hasChar)
-                      return <td key={cIdx} className="not-owned-cell"></td>;
-
-                    const cellText = cell !== null ? cell.toString() : '';
-                    const isGensen = cellText.includes('速必');
-
-                    return (
-                      <td key={cIdx} className="read-only-cell">
-                        <div
-                          className="cell-content-readonly"
-                          style={
-                            isGensen
-                              ? { color: '#e53935', fontWeight: 'bold' }
-                              : {}
-                          }
-                        >
-                          {cellText}
-                        </div>
-                      </td>
-                    );
-                  })}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                    })}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

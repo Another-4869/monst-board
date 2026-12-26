@@ -1,4 +1,4 @@
-// 降臨タブ（絶級スケジュール・履歴・編成モーダル）
+// 降臨タブ（絶級スケジュール・履歴・編成モーダル・お気に入り対応）
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
@@ -512,6 +512,8 @@ export function getCurrentAdventDay(days, nowMs = Date.now()) {
 export function QuestFormationModal({
   questInfo,
   characterData = null,
+  favoriteQuestSet = null,
+  onToggleFavorite = null,
   onClose,
 }) {
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'detail'
@@ -546,6 +548,9 @@ export function QuestFormationModal({
     attr = '',
     formations = [],
   } = questInfo;
+
+  const favKey = String(name || '').trim();
+  const isFav = Boolean(favoriteQuestSet && favoriteQuestSet.has(favKey));
 
   const directGameWithUrl = findDirectGameWithUrlFromFormations(formations);
   const gameWithHref =
@@ -593,13 +598,26 @@ export function QuestFormationModal({
               </span>
             )}
           </div>
-          <button
-            className="sch-modal-close-x"
-            onClick={onClose}
-            aria-label="閉じる"
-          >
-            ✕
-          </button>
+          <div className="modal-header-actions">
+            {onToggleFavorite && favKey && (
+              <button
+                type="button"
+                className={`fav-star-btn modal-star ${isFav ? 'active' : ''}`}
+                onClick={() => onToggleFavorite('quest', favKey, !isFav)}
+                title={isFav ? 'お気に入りを解除' : 'お気に入りに登録'}
+                aria-label={isFav ? 'お気に入りを解除' : 'お気に入りに登録'}
+              >
+                {isFav ? '★' : '☆'}
+              </button>
+            )}
+            <button
+              className="sch-modal-close-x"
+              onClick={onClose}
+              aria-label="閉じる"
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         <div className="char-modal-meta-bar">
@@ -840,10 +858,13 @@ export default function AdventTab({
   updatedAt,
   formationData,
   characterData = null,
+  favoriteQuestSet = null,
+  onToggleFavorite = null,
   initialSearch = null,
 }) {
   const [selectedDiff, setSelectedDiff] = useState('すべて');
   const [searchTerm, setSearchTerm] = useState('');
+  const [favOnly, setFavOnly] = useState(false);
   const [onlyWithFormation, setOnlyWithFormation] = useState(false);
   const [onlyUnfinished, setOnlyUnfinished] = useState(false);
   const [hideEndedDays, setHideEndedDays] = useState(true);
@@ -852,16 +873,21 @@ export default function AdventTab({
 
   const lastAppliedNonceRef = useRef(null);
 
-  // 全ページ検索からの検索語引き継ぎ（過去履歴も含めて表示）
+  // 全ページ検索・お気に入り枠からの引き継ぎ
   useEffect(() => {
-    if (!initialSearch || !initialSearch.query) return;
+    if (!initialSearch || (!initialSearch.query && !initialSearch.favOnly)) {
+      return;
+    }
     if (lastAppliedNonceRef.current === initialSearch.nonce) return;
     lastAppliedNonceRef.current = initialSearch.nonce;
-    setSearchTerm(initialSearch.query);
+    setSearchTerm(initialSearch.query || '');
+    setFavOnly(Boolean(initialSearch.favOnly));
     setSelectedDiff('すべて');
     setOnlyWithFormation(false);
     setOnlyUnfinished(false);
-    setHideEndedDays(false);
+    if (initialSearch.query) {
+      setHideEndedDays(false);
+    }
     setPastVisibleCount(30);
   }, [initialSearch]);
 
@@ -886,6 +912,8 @@ export default function AdventTab({
     () => getCurrentAdventDay(parsedDays, nowMs),
     [parsedDays, nowMs]
   );
+
+  const favQuestCount = favoriteQuestSet ? favoriteQuestSet.size : 0;
 
   const { upcomingDays, pastDays } = useMemo(() => {
     const hasSearch = hasEffectiveSearchQuery(searchTerm);
@@ -926,6 +954,10 @@ export default function AdventTab({
           };
         })
         .filter((q) => {
+          if (favOnly) {
+            const fKey = String(q.name || '').trim();
+            if (!favoriteQuestSet || !favoriteQuestSet.has(fKey)) return false;
+          }
           if (selectedDiff !== 'すべて' && q.difficulty !== selectedDiff) {
             return false;
           }
@@ -971,6 +1003,8 @@ export default function AdventTab({
     parsedDays,
     collectionIndex,
     parsedFormations,
+    favoriteQuestSet,
+    favOnly,
     selectedDiff,
     searchTerm,
     onlyWithFormation,
@@ -981,12 +1015,14 @@ export default function AdventTab({
 
   const activeFilterCount =
     (hasEffectiveSearchQuery(searchTerm) ? 1 : 0) +
+    (favOnly ? 1 : 0) +
     (selectedDiff !== 'すべて' ? 1 : 0) +
     (onlyUnfinished ? 1 : 0) +
     (onlyWithFormation ? 1 : 0);
 
   const handleResetFilters = () => {
     setSearchTerm('');
+    setFavOnly(false);
     setSelectedDiff('すべて');
     setOnlyUnfinished(false);
     setOnlyWithFormation(false);
@@ -1037,6 +1073,8 @@ export default function AdventTab({
       <div className="advent-quest-grid">
         {day.quests.map((q) => {
           const hasFormation = q.formations.length > 0;
+          const favKey = String(q.name || '').trim();
+          const isFav = Boolean(favoriteQuestSet && favoriteQuestSet.has(favKey));
           const luckBadge = formatScheduleLuckBadge(
             q.unkyokuCount,
             q.maxCount,
@@ -1072,7 +1110,9 @@ export default function AdventTab({
               tabIndex={0}
               className={`advent-quest-item is-clickable ${getDifficultyClass(
                 q.difficulty
-              )} ${hasFormation ? 'has-formation' : ''} ${tierClass}`}
+              )} ${hasFormation ? 'has-formation' : ''} ${tierClass} ${
+                isFav ? 'is-favorite' : ''
+              }`}
               onClick={openModal}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
@@ -1112,6 +1152,20 @@ export default function AdventTab({
                   >
                     {luckBadge}
                   </span>
+                )}
+                {onToggleFavorite && favKey && (
+                  <button
+                    type="button"
+                    className={`fav-star-btn compact ${isFav ? 'active' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onToggleFavorite('quest', favKey, !isFav);
+                    }}
+                    title={isFav ? 'お気に入りを解除' : 'お気に入りに登録'}
+                    aria-label={isFav ? 'お気に入りを解除' : 'お気に入りに登録'}
+                  >
+                    {isFav ? '★' : '☆'}
+                  </button>
                 )}
               </div>
             </div>
@@ -1154,17 +1208,28 @@ export default function AdventTab({
         className="advent-filter-box"
         openSignal={initialSearch?.nonce || null}
       >
-        <input
-          type="text"
-          className="search-input"
-          style={{ marginBottom: '10px' }}
-          placeholder="クエスト名・日付で検索（,区切りで複数 例: フィロソフィア,イプエクティ）..."
-          value={searchTerm}
-          onChange={(e) => {
-            setSearchTerm(e.target.value);
-            setPastVisibleCount(30);
-          }}
-        />
+        <div className="orb-search-bar-row" style={{ marginBottom: '10px' }}>
+          <input
+            type="text"
+            className="search-input"
+            style={{ marginBottom: 0 }}
+            placeholder="クエスト名・日付で検索（,区切りで複数 例: フィロソフィア,イプエクティ）..."
+            value={searchTerm}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              setPastVisibleCount(30);
+            }}
+          />
+          <button
+            type="button"
+            className={`orb-sort-btn fav-filter-btn ${favOnly ? 'active' : ''}`}
+            onClick={() => setFavOnly((prev) => !prev)}
+            title="お気に入り（★）登録したクエストのみ表示"
+          >
+            {favOnly ? '★ お気に入りのみ' : '☆ ★のみ'}
+            {favQuestCount > 0 ? ` (${favQuestCount})` : ''}
+          </button>
+        </div>
 
         <div className="filter-row" style={{ alignItems: 'center' }}>
           <span className="filter-label" style={{ width: 'auto', marginTop: 0 }}>
@@ -1276,6 +1341,8 @@ export default function AdventTab({
       <QuestFormationModal
         questInfo={selectedQuestModal}
         characterData={characterData}
+        favoriteQuestSet={favoriteQuestSet}
+        onToggleFavorite={onToggleFavorite}
         onClose={() => setSelectedQuestModal(null)}
       />
     </div>

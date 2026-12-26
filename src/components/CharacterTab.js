@@ -1,4 +1,4 @@
-// キャラタブ（所持一覧・性能絞り込み・キャラ詳細モーダル・横並び性能比較）
+// キャラタブ（所持一覧・性能絞り込み・キャラ詳細モーダル・横並び性能比較・お気に入り）
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { parseFormationQuests, detectFallbackAttr } from './FormationTab';
@@ -61,6 +61,13 @@ function isSameCharForFormation(slotCharName, targetCharName) {
 
 function getCharUniqueKey(char) {
   return `${String(char?.no ?? '').trim()}__${String(char?.name || '').trim()}`;
+}
+
+// お気に入り共通キー（図鑑No.を優先し、空ならキャラ名）
+export function getCharFavKey(no, name = '') {
+  const noStr = no !== null && no !== undefined ? String(no).trim() : '';
+  if (noStr) return noStr;
+  return String(name || '').trim();
 }
 
 // 実シートから「図鑑No. / キャラ名 → アカウント別わくわくの実マップ」を構築
@@ -202,13 +209,15 @@ function FriendshipItem({ label, item, isSub = false }) {
   );
 }
 
-// キャラ詳細モーダル（キャラタブ＆全ページ検索モーダルの両方で使用）
+// キャラ詳細モーダル（キャラタブ＆全ページ検索モーダル＆ホームピン留めで使用）
 export function CharacterDetailModal({
   character,
   wakuData = null,
   formationData = null,
   wakuLookup: externalWakuLookup = null,
   parsedFormations: externalParsedFormations = null,
+  favoriteCharSet = null,
+  onToggleFavorite = null,
   onClose,
 }) {
   useEffect(() => {
@@ -256,7 +265,6 @@ export function CharacterDetailModal({
       return {
         accName,
         text,
-        isGensen: text.includes('速必') || text.includes('速殺'),
       };
     });
 
@@ -333,6 +341,8 @@ export function CharacterDetailModal({
       : spec.hitType === '貫通'
       ? 'is-pierce'
       : '';
+  const favKey = getCharFavKey(detail.no, detail.name);
+  const isFav = Boolean(favoriteCharSet && favoriteCharSet.has(favKey));
 
   return (
     <div className="char-modal-overlay" onClick={onClose}>
@@ -369,14 +379,27 @@ export function CharacterDetailModal({
               </div>
             </div>
 
-            <button
-              type="button"
-              className="sch-modal-close-x"
-              onClick={onClose}
-              aria-label="閉じる"
-            >
-              ✕
-            </button>
+            <div className="modal-header-actions">
+              {onToggleFavorite && (
+                <button
+                  type="button"
+                  className={`fav-star-btn modal-star ${isFav ? 'active' : ''}`}
+                  onClick={() => onToggleFavorite('char', favKey, !isFav)}
+                  title={isFav ? 'お気に入りを解除' : 'お気に入りに登録'}
+                  aria-label={isFav ? 'お気に入りを解除' : 'お気に入りに登録'}
+                >
+                  {isFav ? '★' : '☆'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="sch-modal-close-x"
+                onClick={onClose}
+                aria-label="閉じる"
+              >
+                ✕
+              </button>
+            </div>
           </div>
 
           {/* 撃種・戦型・種族 ＆ メタチップ */}
@@ -543,11 +566,7 @@ export function CharacterDetailModal({
                     </span>
                     <div
                       className={`char-fruit-text ${
-                        !entry.text
-                          ? 'is-empty'
-                          : entry.isGensen
-                          ? 'is-sokuhitsu'
-                          : ''
+                        !entry.text ? 'is-empty' : ''
                       }`}
                     >
                       {entry.text || '（未厳選）'}
@@ -695,6 +714,8 @@ export default function CharacterTab({
   data,
   wakuData,
   formationData,
+  favoriteCharSet = null,
+  onToggleFavorite = null,
   initialSearch = null,
 }) {
   const { characters: allCharacters, accountColumns } = useMemo(
@@ -726,6 +747,7 @@ export default function CharacterTab({
   }, [allCharacters]);
 
   const [searchTerm, setSearchTerm] = useState('');
+  const [favOnly, setFavOnly] = useState(false);
   const [filterAttr, setFilterAttr] = useState('すべて');
   const [filterHitType, setFilterHitType] = useState('すべて');
   const [filterBattleType, setFilterBattleType] = useState('すべて');
@@ -756,12 +778,15 @@ export default function CharacterTab({
     setSelectedRaces(raceOptions);
   }, [raceOptions]);
 
-  // 全ページ検索からの検索語引き継ぎ
+  // 全ページ検索・ホームお気に入り枠からの引き継ぎ
   useEffect(() => {
-    if (!initialSearch || !initialSearch.query) return;
+    if (!initialSearch || (!initialSearch.query && !initialSearch.favOnly)) {
+      return;
+    }
     if (lastAppliedNonceRef.current === initialSearch.nonce) return;
     lastAppliedNonceRef.current = initialSearch.nonce;
-    setSearchTerm(initialSearch.query);
+    setSearchTerm(initialSearch.query || '');
+    setFavOnly(Boolean(initialSearch.favOnly));
     setFilterAttr('すべて');
     setFilterHitType('すべて');
     setFilterBattleType('すべて');
@@ -1046,10 +1071,15 @@ export default function CharacterTab({
 
   const hasSearch = hasEffectiveSearchQuery(searchTerm);
   const totalCharCount = allCharacters.length;
+  const favCharCount = favoriteCharSet ? favoriteCharSet.size : 0;
 
   const visibleCharacters = allCharacters.filter((char) => {
     const spec = char.spec || { hasSpec: false, searchText: '' };
 
+    if (favOnly) {
+      const fKey = getCharFavKey(char.no, char.name);
+      if (!favoriteCharSet || !favoriteCharSet.has(fKey)) return false;
+    }
     if (
       hasSearch &&
       !matchesMultiSearch(
@@ -1088,6 +1118,7 @@ export default function CharacterTab({
 
   const activeFilterCount =
     (hasSearch ? 1 : 0) +
+    (favOnly ? 1 : 0) +
     (filterAttr !== 'すべて' ? 1 : 0) +
     (filterHitType !== 'すべて' ? 1 : 0) +
     (filterBattleType !== 'すべて' ? 1 : 0) +
@@ -1103,6 +1134,7 @@ export default function CharacterTab({
 
   const handleResetFilters = () => {
     setSearchTerm('');
+    setFavOnly(false);
     setFilterAttr('すべて');
     setFilterHitType('すべて');
     setFilterBattleType('すべて');
@@ -1137,6 +1169,15 @@ export default function CharacterTab({
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
+          <button
+            type="button"
+            className={`orb-sort-btn fav-filter-btn ${favOnly ? 'active' : ''}`}
+            onClick={() => setFavOnly((prev) => !prev)}
+            title="お気に入り（★）登録したキャラのみ表示"
+          >
+            {favOnly ? '★ お気に入りのみ' : '☆ ★のみ'}
+            {favCharCount > 0 ? ` (${favCharCount})` : ''}
+          </button>
           <button
             type="button"
             className={`orb-sort-btn cmp-open-top-btn ${
@@ -1426,6 +1467,8 @@ export default function CharacterTab({
         {visibleCharacters.map((char) => {
           const spec = char.spec || { hasSpec: false };
           const cKey = getCharUniqueKey(char);
+          const favKey = getCharFavKey(char.no, char.name);
+          const isFav = Boolean(favoriteCharSet && favoriteCharSet.has(favKey));
           const inCompareCount = compareCountByCharKey.get(cKey) || 0;
           const isInCompare = inCompareCount > 0;
           const isCompareFull =
@@ -1436,7 +1479,7 @@ export default function CharacterTab({
               key={char.rIdx}
               className={`char-card char-card-clickable char-card-attr-${char.attr} ${
                 isInCompare ? 'is-in-compare' : ''
-              }`}
+              } ${isFav ? 'is-favorite' : ''}`}
               role="button"
               tabIndex={0}
               title="タップして性能・厳選内容・編成を表示"
@@ -1468,6 +1511,22 @@ export default function CharacterTab({
                   </span>
                 </div>
                 <div className="char-header-right">
+                  {onToggleFavorite && (
+                    <button
+                      type="button"
+                      className={`fav-star-btn ${isFav ? 'active' : ''}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleFavorite('char', favKey, !isFav);
+                      }}
+                      title={isFav ? 'お気に入りを解除' : 'お気に入りに登録'}
+                      aria-label={
+                        isFav ? 'お気に入りを解除' : 'お気に入りに登録'
+                      }
+                    >
+                      {isFav ? '★' : '☆'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={`char-compare-toggle-btn ${
@@ -1583,6 +1642,8 @@ export default function CharacterTab({
         character={selectedChar}
         wakuLookup={wakuLookup}
         parsedFormations={parsedFormations}
+        favoriteCharSet={favoriteCharSet}
+        onToggleFavorite={onToggleFavorite}
         onClose={() => setSelectedChar(null)}
       />
 
@@ -1593,6 +1654,7 @@ export default function CharacterTab({
         allCharacters={allCharacters}
         wakuLookup={wakuLookup}
         parsedFormations={parsedFormations}
+        favoriteCharSet={favoriteCharSet}
         onClose={() => setIsCompareOpen(false)}
         onAddCharacter={handleAddCompareChar}
         onRemoveSlot={handleRemoveCompareSlot}

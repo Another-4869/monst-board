@@ -1,4 +1,4 @@
-// 編成タブ（クエスト別パーティ一覧）
+// 編成タブ（クエスト別パーティ一覧・お気に入り絞り込み対応）
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
@@ -266,23 +266,31 @@ export function parseFormationQuests(data) {
 export default function FormationTab({
   data,
   onSelectQuest,
+  favoriteQuestSet = null,
+  onToggleFavorite = null,
   initialSearch = null,
 }) {
   const [selectedCategory, setSelectedCategory] = useState('すべて');
   const [searchTerm, setSearchTerm] = useState('');
+  const [favOnly, setFavOnly] = useState(false);
   const [hideEmptyQuests, setHideEmptyQuests] = useState(true);
   const [showHiddenQuests, setShowHiddenQuests] = useState(false);
 
   const lastAppliedNonceRef = useRef(null);
 
-  // 全ページ検索からの検索語引き継ぎ
+  // 全ページ検索・ホームお気に入り枠からの引き継ぎ
   useEffect(() => {
-    if (!initialSearch || !initialSearch.query) return;
+    if (!initialSearch || (!initialSearch.query && !initialSearch.favOnly)) {
+      return;
+    }
     if (lastAppliedNonceRef.current === initialSearch.nonce) return;
     lastAppliedNonceRef.current = initialSearch.nonce;
-    setSearchTerm(initialSearch.query);
+    setSearchTerm(initialSearch.query || '');
+    setFavOnly(Boolean(initialSearch.favOnly));
     setSelectedCategory('すべて');
-    setShowHiddenQuests(true);
+    if (initialSearch.query) {
+      setShowHiddenQuests(true);
+    }
   }, [initialSearch]);
 
   const quests = useMemo(() => parseFormationQuests(data), [data]);
@@ -302,12 +310,18 @@ export default function FormationTab({
   ];
 
   const hasSearch = hasEffectiveSearchQuery(searchTerm);
+  const favQuestCount = favoriteQuestSet ? favoriteQuestSet.size : 0;
 
   const filteredQuests = quests.filter((q) => {
     if (!q.isVisible && !showHiddenQuests) return false;
 
     const hasAnyChar = q.slots.some((s) => s.charName !== '');
     if (hideEmptyQuests && !hasAnyChar) return false;
+
+    if (favOnly) {
+      const fKey = String(q.questName || '').trim();
+      if (!favoriteQuestSet || !favoriteQuestSet.has(fKey)) return false;
+    }
 
     if (selectedCategory !== 'すべて' && q.category !== selectedCategory)
       return false;
@@ -329,12 +343,14 @@ export default function FormationTab({
 
   const activeFilterCount =
     (hasSearch ? 1 : 0) +
+    (favOnly ? 1 : 0) +
     (selectedCategory !== 'すべて' ? 1 : 0) +
     (!hideEmptyQuests ? 1 : 0) +
     (showHiddenQuests ? 1 : 0);
 
   const handleResetFilters = () => {
     setSearchTerm('');
+    setFavOnly(false);
     setSelectedCategory('すべて');
     setHideEmptyQuests(true);
     setShowHiddenQuests(false);
@@ -367,14 +383,25 @@ export default function FormationTab({
         onReset={handleResetFilters}
         openSignal={initialSearch?.nonce || null}
       >
-        <input
-          type="text"
-          className="search-input"
-          style={{ marginBottom: '12px' }}
-          placeholder="クエスト名・キャラ名で検索（,区切りで複数）..."
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-        />
+        <div className="orb-search-bar-row" style={{ marginBottom: '12px' }}>
+          <input
+            type="text"
+            className="search-input"
+            style={{ marginBottom: 0 }}
+            placeholder="クエスト名・キャラ名で検索（,区切りで複数）..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+          <button
+            type="button"
+            className={`orb-sort-btn fav-filter-btn ${favOnly ? 'active' : ''}`}
+            onClick={() => setFavOnly((prev) => !prev)}
+            title="お気に入り（★）登録したクエストのみ表示"
+          >
+            {favOnly ? '★ お気に入りのみ' : '☆ ★のみ'}
+            {favQuestCount > 0 ? ` (${favQuestCount})` : ''}
+          </button>
+        </div>
 
         <div className="filter-row" style={{ alignItems: 'center' }}>
           <span
@@ -447,136 +474,173 @@ export default function FormationTab({
         </div>
       </FilterAccordion>
 
-      <div className="quest-grid">
-        {filteredQuests.map((quest) => {
-          const attr =
-            quest.attr || detectFallbackAttr(quest.questName, quest.slots);
-          const isClickable = typeof onSelectQuest === 'function';
-          return (
-            <div
-              key={quest.id}
-              role={isClickable ? 'button' : undefined}
-              tabIndex={isClickable ? 0 : undefined}
-              className={`quest-card quest-attr-${attr} ${
-                isClickable ? 'is-clickable' : ''
-              }`}
-              style={!quest.isVisible ? { opacity: 0.6 } : {}}
-              onClick={() => handleOpenQuestDetail(quest)}
-              onKeyDown={(e) => {
-                if (
-                  isClickable &&
-                  e.target === e.currentTarget &&
-                  (e.key === 'Enter' || e.key === ' ')
-                ) {
-                  e.preventDefault();
-                  handleOpenQuestDetail(quest);
-                }
-              }}
-            >
-              <div className="quest-card-header">
-                <div className="quest-title-group">
-                  <span className="quest-category-badge">{quest.category}</span>
-                  <h3 className="quest-name">
-                    {quest.questName}
-                    {!quest.isVisible && (
-                      <span
-                        style={{
-                          fontSize: '0.75rem',
-                          color: '#aaa',
-                          marginLeft: '8px',
-                          fontWeight: 'normal',
-                        }}
-                      >
-                        (非表示)
+      {filteredQuests.length === 0 ? (
+        <div className="sch-search-empty">
+          {favOnly && favQuestCount === 0
+            ? 'お気に入り登録されているクエストがまだありません（編成カードやクエスト詳細の「☆」から登録できます）。'
+            : '条件に一致する編成が見つかりません。'}
+        </div>
+      ) : (
+        <div className="quest-grid">
+          {filteredQuests.map((quest) => {
+            const attr =
+              quest.attr || detectFallbackAttr(quest.questName, quest.slots);
+            const isClickable = typeof onSelectQuest === 'function';
+            const favKey = String(quest.questName || '').trim();
+            const isFav = Boolean(
+              favoriteQuestSet && favoriteQuestSet.has(favKey)
+            );
+
+            return (
+              <div
+                key={quest.id}
+                role={isClickable ? 'button' : undefined}
+                tabIndex={isClickable ? 0 : undefined}
+                className={`quest-card quest-attr-${attr} ${
+                  isClickable ? 'is-clickable' : ''
+                } ${isFav ? 'is-favorite' : ''}`}
+                style={!quest.isVisible ? { opacity: 0.6 } : {}}
+                onClick={() => handleOpenQuestDetail(quest)}
+                onKeyDown={(e) => {
+                  if (
+                    isClickable &&
+                    e.target === e.currentTarget &&
+                    (e.key === 'Enter' || e.key === ' ')
+                  ) {
+                    e.preventDefault();
+                    handleOpenQuestDetail(quest);
+                  }
+                }}
+              >
+                <div className="quest-card-header">
+                  <div className="quest-title-group">
+                    <span className="quest-category-badge">
+                      {quest.category}
+                    </span>
+                    <h3 className="quest-name">
+                      {quest.questName}
+                      {!quest.isVisible && (
+                        <span
+                          style={{
+                            fontSize: '0.75rem',
+                            color: '#aaa',
+                            marginLeft: '8px',
+                            fontWeight: 'normal',
+                          }}
+                        >
+                          (非表示)
+                        </span>
+                      )}
+                    </h3>
+                  </div>
+                  <div className="quest-meta-group">
+                    {quest.guardian && (
+                      <span className="guardian-badge">
+                        守護獣: {quest.guardian}
                       </span>
                     )}
-                  </h3>
-                </div>
-                <div className="quest-meta-group">
-                  {quest.guardian && (
-                    <span className="guardian-badge">
-                      守護獣: {quest.guardian}
-                    </span>
-                  )}
-                  {quest.updatedAt && (
-                    <span className="quest-date">{quest.updatedAt}</span>
-                  )}
-                </div>
-              </div>
-
-              <div className="quest-slots">
-                {quest.slots.map((slot, idx) => (
-                  <div key={idx} className="slot-row">
-                    <div className="slot-left">
-                      <span className="slot-number">{slot.slotLabel}</span>
-                      <span
-                        className={`slot-account ${
-                          slot.account ? 'active' : 'empty'
+                    {quest.updatedAt && (
+                      <span className="quest-date">{quest.updatedAt}</span>
+                    )}
+                    {onToggleFavorite && (
+                      <button
+                        type="button"
+                        className={`fav-star-btn compact ${
+                          isFav ? 'active' : ''
                         }`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleFavorite('quest', favKey, !isFav);
+                        }}
+                        title={
+                          isFav ? 'お気に入りを解除' : 'お気に入りに登録'
+                        }
+                        aria-label={
+                          isFav ? 'お気に入りを解除' : 'お気に入りに登録'
+                        }
                       >
-                        {slot.account || '-'}
-                      </span>
-                      <span className="slot-char-name">
-                        {slot.charName || (
-                          <span style={{ color: '#555' }}>未設定</span>
-                        )}
-                      </span>
-                    </div>
-
-                    <div className="slot-right">
-                      {slot.fruits && (
-                        <div className="slot-tag fruits-tag">
-                          <span className="tag-label">実</span>
-                          {slot.fruits}
-                        </div>
-                      )}
-                      {slot.crest && (
-                        <div className="slot-tag crest-tag">
-                          <span className="tag-label">紋章</span>
-                          {slot.crest}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {quest.notes.length > 0 && (
-                <div className="quest-note">
-                  <span className="note-icon">📝</span>
-                  <div className="note-lines">
-                    {quest.notes.map((line, nIdx) => (
-                      <div key={nIdx}>{line}</div>
-                    ))}
+                        {isFav ? '★' : '☆'}
+                      </button>
+                    )}
                   </div>
                 </div>
-              )}
 
-              {quest.guideLinks && quest.guideLinks.length > 0 && (
-                <div
-                  className="quest-guide-links"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  {quest.guideLinks.map((link, lIdx) => (
-                    <a
-                      key={`${link.url}-${lIdx}`}
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className={`quest-guide-link-btn is-${link.type}`}
-                      title={link.url}
-                    >
-                      <span className="quest-guide-link-icon">{link.icon}</span>
-                      <span>{link.label}</span>
-                      <span className="quest-guide-link-ext">↗</span>
-                    </a>
+                <div className="quest-slots">
+                  {quest.slots.map((slot, idx) => (
+                    <div key={idx} className="slot-row">
+                      <div className="slot-left">
+                        <span className="slot-number">{slot.slotLabel}</span>
+                        <span
+                          className={`slot-account ${
+                            slot.account ? 'active' : 'empty'
+                          }`}
+                        >
+                          {slot.account || '-'}
+                        </span>
+                        <span className="slot-char-name">
+                          {slot.charName || (
+                            <span style={{ color: '#555' }}>未設定</span>
+                          )}
+                        </span>
+                      </div>
+
+                      <div className="slot-right">
+                        {slot.fruits && (
+                          <div className="slot-tag fruits-tag">
+                            <span className="tag-label">実</span>
+                            {slot.fruits}
+                          </div>
+                        )}
+                        {slot.crest && (
+                          <div className="slot-tag crest-tag">
+                            <span className="tag-label">紋章</span>
+                            {slot.crest}
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   ))}
                 </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
+
+                {quest.notes.length > 0 && (
+                  <div className="quest-note">
+                    <span className="note-icon">📝</span>
+                    <div className="note-lines">
+                      {quest.notes.map((line, nIdx) => (
+                        <div key={nIdx}>{line}</div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {quest.guideLinks && quest.guideLinks.length > 0 && (
+                  <div
+                    className="quest-guide-links"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {quest.guideLinks.map((link, lIdx) => (
+                      <a
+                        key={`${link.url}-${lIdx}`}
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`quest-guide-link-btn is-${link.type}`}
+                        title={link.url}
+                      >
+                        <span className="quest-guide-link-icon">
+                          {link.icon}
+                        </span>
+                        <span>{link.label}</span>
+                        <span className="quest-guide-link-ext">↗</span>
+                      </a>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
